@@ -1,6 +1,7 @@
 package com.sigtm.backend.service;
 
 import com.sigtm.backend.dto.ComprasResponses;
+import com.sigtm.backend.exception.DuplicateResourceException;
 import com.sigtm.backend.exception.ResourceNotFoundException;
 import com.sigtm.backend.model.AprobacionOrdenCompra;
 import com.sigtm.backend.model.NivelAprobacionCompra;
@@ -40,6 +41,74 @@ public class AprobacionCompraService {
 
     @Transactional
     public NivelAprobacionCompra guardarNivel(NivelAprobacionCompra level) {
+        validarNivel(level);
+        if (level.getActive() == null) level.setActive(true);
+        return levels.save(level);
+    }
+
+    /**
+     * Actualiza un nivel de aprobación existente.
+     *
+     * <p>Se reemplazan el número de nivel, el rango de montos, el rol y el
+     * mínimo de aprobaciones. El número de nivel es único: si otro registro ya
+     * lo usa se responde con un conflicto en lugar de provocar un error de
+     * integridad de base de datos. Cuando el cuerpo no envía {@code active} se
+     * conserva el estado actual para evitar desactivaciones accidentales.</p>
+     *
+     * @param id   identificador del nivel
+     * @param data nuevos datos del nivel
+     * @return el nivel persistido
+     * @throws ResourceNotFoundException si el nivel no existe
+     * @throws DuplicateResourceException si otro nivel ya usa ese número
+     * @throws IllegalArgumentException si los datos no son válidos
+     */
+    @Transactional
+    public NivelAprobacionCompra actualizarNivel(Long id, NivelAprobacionCompra data) {
+        NivelAprobacionCompra level = levels.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Nivel de aprobación no encontrado"));
+        validarNivel(data);
+        levels.findByLevel(data.getLevel())
+                .filter(otro -> !otro.getId().equals(id))
+                .ifPresent(otro -> {
+                    throw new DuplicateResourceException(
+                            "Ya existe un nivel de aprobación con el número " + data.getLevel());
+                });
+        level.setLevel(data.getLevel());
+        level.setAmountFrom(data.getAmountFrom());
+        level.setAmountTo(data.getAmountTo());
+        level.setRequiredRole(data.getRequiredRole().trim());
+        level.setRequiredApprovals(data.getRequiredApprovals());
+        if (data.getActive() != null) level.setActive(data.getActive());
+        NivelAprobacionCompra saved = levels.save(level);
+        audit.registrar("UPDATE", "NIVEL_APROBACION", saved.getId(),
+                "Nivel " + saved.getLevel() + " actualizado");
+        return saved;
+    }
+
+    /**
+     * Activa o desactiva lógicamente un nivel de aprobación.
+     *
+     * <p>Los niveles inactivos se conservan para poder reactivarlos desde la
+     * interfaz, pero dejan de participar en las decisiones de aprobación.</p>
+     *
+     * @param id     identificador del nivel
+     * @param active nuevo estado
+     * @return el nivel persistido
+     * @throws ResourceNotFoundException si el nivel no existe
+     */
+    @Transactional
+    public NivelAprobacionCompra cambiarEstadoNivel(Long id, boolean active) {
+        NivelAprobacionCompra level = levels.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Nivel de aprobación no encontrado"));
+        level.setActive(active);
+        NivelAprobacionCompra saved = levels.save(level);
+        audit.registrar("UPDATE", "NIVEL_APROBACION", saved.getId(),
+                "Nivel " + saved.getLevel() + (active ? " activado" : " desactivado"));
+        return saved;
+    }
+
+    /** Valida las reglas comunes de creación y edición de un nivel. */
+    private void validarNivel(NivelAprobacionCompra level) {
         if (level == null || level.getLevel() == null || level.getLevel() < 1) {
             throw new IllegalArgumentException("El número de nivel es obligatorio");
         }
@@ -55,13 +124,17 @@ public class AprobacionCompraService {
         if (level.getRequiredApprovals() == null || level.getRequiredApprovals() < 1) {
             throw new IllegalArgumentException("Se requiere al menos una aprobación");
         }
-        if (level.getActive() == null) level.setActive(true);
-        return levels.save(level);
     }
 
+    /**
+     * Devuelve todos los niveles, activos e inactivos, ordenados por número.
+     *
+     * <p>La administración necesita ver también los inactivos para poder
+     * reactivarlos; las decisiones de aprobación siguen usando solo los activos.</p>
+     */
     @Transactional(readOnly = true)
     public List<NivelAprobacionCompra> niveles() {
-        return levels.findByActiveTrueOrderByLevelAsc();
+        return levels.findAllByOrderByLevelAsc();
     }
 
     @Transactional
@@ -126,6 +199,19 @@ public class AprobacionCompraService {
     @Transactional
     public ComprasResponses.NivelAprobacionCompraResponse guardarNivelDto(NivelAprobacionCompra level) {
         return ComprasResponses.NivelAprobacionCompraResponse.from(guardarNivel(level));
+    }
+
+    /** Variante DTO de {@link #actualizarNivel(Long, NivelAprobacionCompra)}. */
+    @Transactional
+    public ComprasResponses.NivelAprobacionCompraResponse actualizarNivelDto(Long id,
+            NivelAprobacionCompra data) {
+        return ComprasResponses.NivelAprobacionCompraResponse.from(actualizarNivel(id, data));
+    }
+
+    /** Variante DTO de {@link #cambiarEstadoNivel(Long, boolean)}. */
+    @Transactional
+    public ComprasResponses.NivelAprobacionCompraResponse cambiarEstadoNivelDto(Long id, boolean active) {
+        return ComprasResponses.NivelAprobacionCompraResponse.from(cambiarEstadoNivel(id, active));
     }
 
     @Transactional

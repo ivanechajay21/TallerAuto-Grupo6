@@ -197,3 +197,38 @@ export const getMe = async () => {
   const response = await api.get('/autenticacion/perfil');
   return response.data;
 };
+
+export interface RegistroUsuarioPayload {
+  name: string;
+  lastName: string;
+  username: string;
+  email: string;
+  phone?: string;
+  password: string;
+  roleName: string;
+}
+
+export interface RegistroUsuarioResult {
+  message: string;
+  email: string;
+  correoEnviado: boolean;
+}
+
+/**
+ * Registra una cuenta operativa desde el formulario público. La cuenta queda
+ * inactiva hasta que el usuario consume el enlace enviado a su correo.
+ */
+export const registrarCuenta = async (
+  payload: RegistroUsuarioPayload
+): Promise<RegistroUsuarioResult> => {
+  await ensureCsrf();
+  const response = await api.post('/autenticacion/registro', payload);
+  return response.data as RegistroUsuarioResult;
+};
+
+/** Confirma el correo y activa la cuenta autoregistrada. */
+export const verificarCuenta = async (token: string): Promise<{ message: string }> => {
+  await ensureCsrf();
+  const response = await api.post('/autenticacion/verificar-cuenta', { token });
+  return response.data as { message: string };
+};

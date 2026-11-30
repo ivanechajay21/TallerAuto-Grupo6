@@ -408,7 +408,7 @@ export default function Reception() {
           />
         )}
         meta={view === 'nueva' ? (
-          <span className="rounded-full bg-blue-50 px-2.5 py-1 text-[10px] font-semibold text-blue-700 dark:bg-blue-500/15 dark:text-blue-300">
+          <span className="rounded-full bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-blue-700 dark:bg-blue-500/15 dark:text-blue-300">
             Flujo de 4 pasos
           </span>
         ) : undefined}
@@ -448,7 +448,7 @@ export default function Reception() {
                     {done ? <Check size={14} /> : i + 1}
                   </span>
                   <span className="min-w-0">
-                    <span className={cn('block text-[10px] font-semibold uppercase tracking-wider', active ? 'text-blue-100' : 'text-slate-400')}>
+                    <span className={cn('block text-[11px] font-semibold uppercase tracking-wider tabular-nums', active ? 'text-blue-100' : 'text-slate-400')}>
                       Paso {i + 1}
                     </span>
                     <span className="block truncate text-xs font-semibold sm:text-sm">{s.label}</span>
@@ -462,22 +462,22 @@ export default function Reception() {
 
       <div className="rounded-3xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-900">
         {!created && (
-          <div className="rounded-t-3xl border-b border-slate-100 bg-gradient-to-r from-blue-50/80 to-indigo-50/50 px-5 py-4 dark:border-slate-800 dark:from-blue-500/10 dark:to-indigo-500/5 sm:px-8">
+          <div className="rounded-t-3xl border-b border-slate-100 bg-gradient-to-r from-blue-50/80 to-blue-50/50 px-5 py-4 dark:border-slate-800 dark:from-blue-500/10 dark:to-blue-500/5 sm:px-8">
             <div className="flex items-center justify-between gap-4">
               <div>
-                <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-blue-600 dark:text-blue-400">
-                  Paso {step + 1} de {STEPS.length}
+                <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-blue-600 dark:text-blue-400">
+                  Paso <span className="tabular-nums">{step + 1}</span> de <span className="tabular-nums">{STEPS.length}</span>
                 </p>
                 <p className="mt-0.5 text-sm font-semibold text-slate-800 dark:text-slate-100">
                   {STEPS[step].label}
                 </p>
               </div>
-              <span className="rounded-full bg-white px-2.5 py-1 text-[10px] font-bold text-slate-500 shadow-sm dark:bg-slate-900 dark:text-slate-300">
+              <span className="rounded-full bg-white px-2.5 py-1 text-[11px] font-bold tabular-nums text-slate-500 shadow-sm dark:bg-slate-900 dark:text-slate-300">
                 {Math.round(((step + 1) / STEPS.length) * 100)}% completado
               </span>
             </div>
             <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-white/80 dark:bg-slate-800">
-              <div className="h-full rounded-full bg-gradient-to-r from-blue-600 to-indigo-500 transition-all duration-500" style={{ width: `${((step + 1) / STEPS.length) * 100}%` }} />
+              <div className="h-full rounded-full bg-gradient-to-r from-blue-600 to-blue-500 transition-all duration-500" style={{ width: `${((step + 1) / STEPS.length) * 100}%` }} />
             </div>
           </div>
         )}
@@ -510,7 +510,7 @@ export default function Reception() {
                 <button
                   onClick={handleEmitOrder}
                   disabled={emitting}
-                  className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow-lg shadow-blue-600/25 transition hover:from-blue-500 hover:to-indigo-500 disabled:opacity-60"
+                  className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-blue-500 px-5 py-2.5 text-sm font-semibold text-white shadow-lg shadow-blue-600/25 transition hover:from-blue-500 hover:to-blue-500 disabled:opacity-60"
                 >
                   {emitting ? (
                     <svg className="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none">
@@ -567,8 +567,9 @@ export default function Reception() {
                     }}
                     onFocus={() => setCustomerSearchOpen(true)}
                     onBlur={() => setTimeout(() => setCustomerSearchOpen(false), 150)}
-                    className="block w-full rounded-xl border border-slate-300 dark:border-slate-600 py-2.5 pl-10 pr-3 text-slate-900 dark:text-white outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-500/30"
+                    className={cn(estiloCampo, 'pl-10')}
                     placeholder="Buscar cliente..."
+                    aria-label="Buscar cliente"
                   />
                   {customerSearchOpen && !loadingCustomer && (
                     <div className="absolute z-20 mt-2 max-h-64 w-full overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xl">
@@ -658,7 +659,7 @@ export default function Reception() {
                   </div>
                 ) : vehiclesError ? (
                   <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-center dark:border-red-500/30 dark:bg-red-500/10">
-                    <p className="text-xs font-medium text-red-700 dark:text-red-300">{vehiclesError}</p>
+                    <p className="text-xs font-medium text-red-700 dark:text-red-300" role="alert">{vehiclesError}</p>
                     <button
                       type="button"
                       onClick={() => setVehiclesReloadKey((value) => value + 1)}
@@ -678,6 +679,7 @@ export default function Reception() {
                         key={v.id}
                         type="button"
                         onClick={() => setVehicle(v)}
+                        aria-pressed={vehicle?.id === v.id}
                         className={cn(
                           'flex w-full items-center gap-3 rounded-xl border p-3 text-left transition',
                           vehicle?.id === v.id
@@ -723,8 +725,11 @@ export default function Reception() {
               <CampoFormulario label="Kilometraje actual (km)" required>
                 <input
                   id="mileage"
+                  name="mileage"
                   type="number"
                   min={0}
+                  inputMode="numeric"
+                  required
                   value={form.mileage}
                   onChange={(e) => setForm((f) => ({ ...f, mileage: e.target.value }))}
                   className={estiloCampo}
@@ -736,6 +741,7 @@ export default function Reception() {
                   <Fuel size={17} className="pointer-events-none absolute inset-y-0 left-3 my-auto text-slate-400 dark:text-slate-500" />
                   <select
                     id="fuel"
+                    name="fuelLevel"
                     value={form.fuelLevel}
                     onChange={(e) => setForm((f) => ({ ...f, fuelLevel: e.target.value }))}
                     className={cn(estiloCampo, 'pl-10')}
@@ -757,6 +763,7 @@ export default function Reception() {
               <CampoFormulario label="Estado exterior">
                 <input
                   id="exterior"
+                  name="exteriorState"
                   value={form.exteriorState}
                   onChange={(e) => setForm((f) => ({ ...f, exteriorState: e.target.value }))}
                   className={estiloCampo}
@@ -766,6 +773,7 @@ export default function Reception() {
               <CampoFormulario label="Estado general">
                 <input
                   id="general"
+                  name="generalState"
                   value={form.generalState}
                   onChange={(e) => setForm((f) => ({ ...f, generalState: e.target.value }))}
                   className={estiloCampo}
@@ -788,6 +796,7 @@ export default function Reception() {
                       key={a}
                       type="button"
                       onClick={() => setAccessories((acc) => (selected ? acc.filter((x) => x !== a) : [...acc, a]))}
+                      aria-pressed={selected}
                       className={cn(
                         'flex items-center gap-2 rounded-xl border px-3 py-2.5 text-left text-sm transition',
                         selected
@@ -817,6 +826,7 @@ export default function Reception() {
               <CampoFormulario label="Síntomas reportados por el cliente">
                 <textarea
                   id="symptoms"
+                  name="customerSymptoms"
                   rows={3}
                   value={form.symptoms}
                   onChange={(e) => setForm((f) => ({ ...f, symptoms: e.target.value }))}
@@ -827,6 +837,7 @@ export default function Reception() {
               <CampoFormulario label="Observaciones">
                 <textarea
                   id="obs"
+                  name="observations"
                   rows={2}
                   value={form.observations}
                   onChange={(e) => setForm((f) => ({ ...f, observations: e.target.value }))}
@@ -878,13 +889,14 @@ export default function Reception() {
                     </div>
 
                     <div>
-                      <label className="mb-1.5 block text-sm font-semibold text-slate-700 dark:text-slate-200">Tipo de daño</label>
-                      <div className="grid grid-cols-2 gap-1.5">
+                      <span id="damage-type-label" className="mb-1.5 block text-sm font-semibold text-slate-700 dark:text-slate-200">Tipo de daño</span>
+                      <div className="grid grid-cols-2 gap-1.5" role="group" aria-labelledby="damage-type-label">
                         {DAMAGE_TYPES.map((t) => (
                           <button
                             key={t}
                             type="button"
                             onClick={() => setDampType(t)}
+                            aria-pressed={dampType === t}
                             className={cn(
                               'rounded-lg border px-2 py-1.5 text-xs font-medium transition',
                               dampType === t
@@ -899,13 +911,14 @@ export default function Reception() {
                     </div>
 
                     <div className="mt-3">
-                      <label className="mb-1.5 block text-sm font-semibold text-slate-700 dark:text-slate-200">Nivel / severidad</label>
-                      <div className="grid grid-cols-3 gap-1.5">
+                      <span id="damage-severity-label" className="mb-1.5 block text-sm font-semibold text-slate-700 dark:text-slate-200">Nivel / severidad</span>
+                      <div className="grid grid-cols-3 gap-1.5" role="group" aria-labelledby="damage-severity-label">
                         {SEVERITIES.map((s) => (
                           <button
                             key={s.value}
                             type="button"
                             onClick={() => setDampSeverity(s.value)}
+                            aria-pressed={dampSeverity === s.value}
                             className={cn(
                               'rounded-lg border px-2 py-1.5 text-xs font-semibold transition',
                               dampSeverity === s.value ? s.active : s.idle
@@ -918,8 +931,9 @@ export default function Reception() {
                     </div>
 
                     <div className="mt-3">
-                      <label className="mb-1.5 block text-sm font-semibold text-slate-700 dark:text-slate-200">Descripción</label>
+                      <label htmlFor="damage-description" className="mb-1.5 block text-sm font-semibold text-slate-700 dark:text-slate-200">Descripción</label>
                       <textarea
+                        id="damage-description"
                         rows={2}
                         value={dampDesc}
                         onChange={(e) => setDampDesc(e.target.value)}
@@ -929,8 +943,9 @@ export default function Reception() {
                     </div>
 
                     <div className="mt-3">
-                      <label className="mb-1.5 block text-sm font-semibold text-slate-700 dark:text-slate-200">Observación</label>
+                      <label htmlFor="damage-observation" className="mb-1.5 block text-sm font-semibold text-slate-700 dark:text-slate-200">Observación</label>
                       <textarea
+                        id="damage-observation"
                         rows={2}
                         value={dampObs}
                         onChange={(e) => setDampObs(e.target.value)}
@@ -940,8 +955,9 @@ export default function Reception() {
                     </div>
 
                     <div className="mt-3">
-                      <label className="mb-1.5 block text-sm font-semibold text-slate-700 dark:text-slate-200">Fotografía del daño</label>
+                      <label htmlFor="damage-photo-input" className="mb-1.5 block text-sm font-semibold text-slate-700 dark:text-slate-200">Fotografía del daño</label>
                       <input
+                        id="damage-photo-input"
                         ref={damagePhotoRef}
                         type="file"
                         accept="image/*"
@@ -1003,7 +1019,7 @@ export default function Reception() {
                 {damages.length > 0 && (
                   <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900">
                     <p className="border-b border-slate-100 dark:border-slate-800 px-4 py-2.5 text-sm font-semibold text-slate-900 dark:text-white">
-                      Daños registrados ({damages.length})
+                      Daños registrados (<span className="tabular-nums">{damages.length}</span>)
                     </p>
                     <ul className="max-h-72 space-y-1 overflow-y-auto p-3">
                       {damages.map((d, i) => {
@@ -1082,7 +1098,7 @@ export default function Reception() {
                         className="flex h-24 w-full flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-slate-300 dark:border-slate-600 text-slate-400 dark:text-slate-500 transition hover:border-blue-400 hover:text-blue-500"
                       >
                         <Upload size={16} />
-                        <span className="text-center text-[10px] font-medium leading-tight">{cat}</span>
+                        <span className="text-center text-[11px] font-medium leading-tight">{cat}</span>
                       </button>
                     )}
                     {photoPreviews[i] && (
@@ -1157,8 +1173,8 @@ export default function Reception() {
                     ['Recibido por', `${user?.name || ''} ${user?.lastName || ''}`.trim() || '—'],
                   ].map(([label, value]) => (
                     <div key={label} className="rounded-xl border border-slate-100 bg-slate-50/60 px-3 py-2 dark:border-slate-800 dark:bg-slate-800/30">
-                      <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">{label}</p>
-                      <p className="mt-0.5 truncate text-sm font-semibold text-slate-800 dark:text-slate-100">{value}</p>
+                      <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">{label}</p>
+                      <p className="mt-0.5 truncate text-sm font-semibold tabular-nums text-slate-800 dark:text-slate-100">{value}</p>
                     </div>
                   ))}
                 </div>
@@ -1172,7 +1188,7 @@ export default function Reception() {
                     </div>
                     <div>
                       <p className="text-sm font-bold text-slate-800 dark:text-slate-100">Resumen de la inspección</p>
-                      <p className="text-xs text-slate-500 dark:text-slate-400">{damages.length} daño(s) registrado(s).</p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400"><span className="tabular-nums">{damages.length}</span> daño(s) registrado(s).</p>
                     </div>
                   </div>
                   <ul className="grid gap-2 sm:grid-cols-2">
@@ -1204,7 +1220,7 @@ export default function Reception() {
           <button
             onClick={() => setStep((s) => Math.max(0, s - 1))}
             disabled={step === 0}
-            className="inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-4 py-2.5 text-sm font-medium text-slate-600 dark:text-slate-300 transition hover:bg-slate-50 dark:hover:bg-slate-800/40 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-4 py-2.5 text-sm font-medium text-slate-600 dark:text-slate-300 transition hover:bg-slate-50 dark:hover:bg-slate-800/40 disabled:cursor-not-allowed disabled:opacity-50 sm:flex-none"
           >
             <ChevronLeft size={16} /> Anterior
           </button>
@@ -1212,7 +1228,7 @@ export default function Reception() {
             <button
               onClick={() => setStep((s) => Math.min(3, s + 1))}
               disabled={continueDisabled}
-              className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-lg shadow-blue-600/25 transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-lg shadow-blue-600/25 transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50 sm:flex-none"
             >
               Siguiente <ChevronRight size={16} />
             </button>
@@ -1220,7 +1236,7 @@ export default function Reception() {
             <button
               onClick={handleSubmit}
               disabled={saving || !canSubmit}
-              className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-6 py-2.5 text-sm font-semibold text-white shadow-lg shadow-blue-600/25 transition hover:from-blue-500 hover:to-indigo-500 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-blue-500 px-6 py-2.5 text-sm font-semibold text-white shadow-lg shadow-blue-600/25 transition hover:from-blue-500 hover:to-blue-500 disabled:cursor-not-allowed disabled:opacity-50 sm:flex-none"
             >
               {saving ? (
                 <svg className="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none">

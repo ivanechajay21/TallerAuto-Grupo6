@@ -10,6 +10,7 @@ import { ToastProvider } from '../componentes/interfaz/Avisos';
 vi.mock('../servicios/autenticacionServicio', () => ({
   login: vi.fn(),
   getCurrentUser: vi.fn(),
+  registrarCuenta: vi.fn(),
 }));
 
 vi.mock('../componentes/BotonTema', () => ({ default: () => null }));
@@ -49,11 +50,14 @@ describe('Login', () => {
     renderLogin();
     const user = userEvent.setup();
 
-    await user.type(screen.getByLabelText(/Usuario o Correo/i), 'admin');
+    const usuario = screen.getByLabelText(/Usuario o Correo/i);
+    await user.type(usuario, 'admin');
     await user.type(screen.getByLabelText(/^Contraseña/i), 'incorrecta');
     await user.click(screen.getByRole('button', { name: /Entrar al Sistema/i }));
 
     expect(await screen.findByText('Usuario o contraseña incorrectos.')).toBeInTheDocument();
+    expect(usuario).toHaveAttribute('aria-invalid', 'true');
+    expect(usuario).toHaveAttribute('aria-describedby', 'login-error');
   });
 
   it('muestra cuántos intentos quedan después de un fallo (401)', async () => {
@@ -107,5 +111,17 @@ describe('Login', () => {
 
     expect(await screen.findByText('Iniciando sesión')).toBeInTheDocument();
     expect(login).toHaveBeenCalledWith('admin', 'admin123', true);
+  });
+
+  it('abre el modal de autoregistro desde el enlace "Regístrate aquí"', async () => {
+    renderLogin();
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole('button', { name: /Regístrate aquí/i }));
+
+    expect(await screen.findByRole('heading', { name: 'Crear cuenta' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Mecánico/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Almacenero/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Recepcionista/i })).toBeInTheDocument();
   });
 });

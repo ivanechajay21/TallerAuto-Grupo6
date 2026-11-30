@@ -1,6 +1,7 @@
 package com.sigtm.backend.model;
 
 import jakarta.persistence.*;
+import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
@@ -20,7 +21,7 @@ public class ContratoProveedor extends Auditable {
     @NotNull @Column(nullable = false) private LocalDate startsAt;
     @NotNull @Column(nullable = false) private LocalDate endsAt;
     @NotBlank @Column(nullable = false, length = 10) private String currency;
-    @NotNull @DecimalMin("0.0") @Column(name = "descuento_porcentaje", nullable = false, precision = 5, scale = 2) private BigDecimal discountPercentage;
+    @NotNull @DecimalMin("0.0") @DecimalMax(value = "100.0", message = "El descuento no puede superar 100%") @Column(name = "descuento_porcentaje", nullable = false, precision = 5, scale = 2) private BigDecimal discountPercentage;
     @NotNull @Min(0) @Column(name = "dias_pago", nullable = false) private Integer paymentDays;
     @NotNull @DecimalMin("0.0") @Column(name = "compra_minima", nullable = false, precision = 12, scale = 2) private BigDecimal minimumPurchase;
     @Column(length = 1000) private String terms;

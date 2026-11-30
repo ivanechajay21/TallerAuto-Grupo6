@@ -24,6 +24,7 @@ vi.mock('../servicios/ordenesTrabajoServicio', () => ({
   deleteWorkOrderItem: vi.fn(),
   updateItemStatus: vi.fn(),
   getServicesCatalog: vi.fn(),
+  annulWorkOrder: vi.fn(),
 }));
 vi.mock('../servicios/usuariosServicio', () => ({ getMechanics: vi.fn() }));
 vi.mock('../servicios/productosServicio', () => ({ getAllProducts: vi.fn() }));
@@ -55,6 +56,7 @@ const diagnostic: WorkOrder = {
   priority: 'NORMAL',
   receptionDate: '2026-11-02T10:00:00',
   currentMileage: 2200,
+  appointmentId: 7,
   customer: {
     id: 2,
     firstName: 'Luis',
@@ -111,8 +113,12 @@ describe('WorkOrders (tablero)', () => {
     (getAllProducts as Mock).mockResolvedValue([]);
   });
 
-  it('muestra indicadores, columnas y tarjetas', async () => {
+  it('distingue las órdenes generadas desde una cita', async () => {
     renderPage();
+    expect((await screen.findAllByText('Desde cita')).length).toBeGreaterThan(0);
+  });
+
+  it('muestra indicadores, columnas y tarjetas', async () => {    renderPage();
 
     expect(await screen.findByText('OT-000001')).toBeInTheDocument();
     expect(screen.getByText('OT-000002')).toBeInTheDocument();
@@ -148,7 +154,7 @@ describe('WorkOrders (tablero)', () => {
     expect(screen.getByText('Cliente / Vehículo')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('tab', { name: /Historial/i }));
-    expect(await screen.findByText('Aún no hay órdenes finalizadas')).toBeInTheDocument();
+    expect(await screen.findByText('Aún no hay órdenes cerradas')).toBeInTheDocument();
   });
 
   it('permite mover una orden a otra etapa arrastrando', async () => {
@@ -162,5 +168,46 @@ describe('WorkOrders (tablero)', () => {
     fireEvent.drop(diagnosticColumn);
 
     await waitFor(() => expect(updateWorkOrderStatus).toHaveBeenCalledWith(1, 'EN_DIAGNOSTICO'));
+  });
+
+  it('no intenta mover una orden a una etapa fuera de la máquina de estados', async () => {
+    renderPage();
+    await screen.findByText('OT-000001');
+    const card = screen.getByText('OT-000001').closest('article')!;
+    const repairColumn = screen.getByRole('heading', { name: 'En reparación' }).closest('section')!;
+
+    fireEvent.dragStart(card);
+    fireEvent.dragOver(repairColumn);
+    fireEvent.drop(repairColumn);
+
+    await waitFor(() => expect(updateWorkOrderStatus).not.toHaveBeenCalled());
+  });
+
+  it('refresca el listado al finalizar una orden', async () => {
+    const ready: WorkOrder = {
+      ...received,
+      id: 3,
+      orderNumber: 'OT-000003',
+      status: 'LISTO_PARA_ENTREGA',
+    };
+    const page = {
+      content: [ready],
+      page: 1,
+      size: 10,
+      totalElements: 1,
+      totalPages: 1,
+      summary: { total: 1, active: 1, history: 0, urgent: 0, ready: 1, estimatedValue: 120 },
+    };
+    (getPaginatedWorkOrders as Mock).mockResolvedValue(page);
+    (updateWorkOrderStatus as Mock).mockResolvedValue({ ...ready, status: 'FINALIZADO' });
+
+    renderPage();
+    const finalize = await screen.findByRole('button', { name: /Finalizar/i });
+    fireEvent.click(finalize);
+
+    await waitFor(() => expect(updateWorkOrderStatus).toHaveBeenCalledWith(3, 'FINALIZADO'));
+    await waitFor(() =>
+      expect((getPaginatedWorkOrders as Mock).mock.calls.length).toBeGreaterThanOrEqual(2)
+    );
   });
 });

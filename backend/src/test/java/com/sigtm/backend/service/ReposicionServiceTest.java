@@ -2,6 +2,7 @@ package com.sigtm.backend.service;
 
 import com.sigtm.backend.dto.CrearSolicitudCompraRequest;
 import com.sigtm.backend.exception.ResourceNotFoundException;
+import com.sigtm.backend.model.DetalleSolicitudCompra;
 import com.sigtm.backend.model.PoliticaReposicion;
 import com.sigtm.backend.model.Producto;
 import com.sigtm.backend.model.SolicitudCompra;
@@ -16,6 +17,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -135,6 +137,96 @@ class ReposicionServiceTest {
         verify(historialRepository).save(argThat(h -> "PENDIENTE".equals(h.getPreviousStatus())
                 && "APROBADA".equals(h.getNewStatus()) && "Stock crítico".equals(h.getComment())));
         verify(auditoriaService).registrar(eq("UPDATE"), eq("SOLICITUD_COMPRA"), eq(12L), contains("aprobada"));
+    }
+
+    @Test
+    void actualizaSolicitudPendienteReemplazandoLineas() {
+        Producto anterior = producto(1L, "ACE-01", 3, 5);
+        Producto nuevo = producto(2L, "FIL-02", 1, 4);
+        DetalleSolicitudCompra lineaAnterior = DetalleSolicitudCompra.builder()
+                .product(anterior).quantity(2).build();
+        SolicitudCompra solicitud = SolicitudCompra.builder()
+                .id(15L).code("SC-15").status("PENDIENTE").notes("Nota anterior")
+                .items(new ArrayList<>(List.of(lineaAnterior))).build();
+        when(solicitudRepository.findById(15L)).thenReturn(Optional.of(solicitud));
+        when(productoRepository.findById(2L)).thenReturn(Optional.of(nuevo));
+        when(solicitudRepository.saveAndFlush(solicitud)).thenReturn(solicitud);
+
+        SolicitudCompra actualizada = service().actualizarSolicitud(15L,
+                new CrearSolicitudCompraRequest("  Nota nueva  ",
+                        List.of(new CrearSolicitudCompraRequest.Item(2L, 7))));
+
+        assertEquals("Nota nueva", actualizada.getNotes());
+        assertEquals(1, actualizada.getItems().size());
+        assertEquals(2L, actualizada.getItems().getFirst().getProduct().getId().longValue());
+        assertEquals(7, actualizada.getItems().getFirst().getQuantity().intValue());
+        verify(historialRepository).save(argThat(h -> "PENDIENTE".equals(h.getPreviousStatus())
+                && "ACTUALIZACION".equals(h.getNewStatus())));
+        verify(auditoriaService).registrar(eq("UPDATE"), eq("SOLICITUD_COMPRA"), eq(15L), contains("actualizada"));
+    }
+
+    @Test
+    void rechazaEdicionDeSolicitudAprobada() {
+        assertRechazaEdicionEnEstado("APROBADA");
+    }
+
+    @Test
+    void rechazaEdicionDeSolicitudConvertida() {
+        assertRechazaEdicionEnEstado("CONVERTIDA");
+    }
+
+    @Test
+    void rechazaProductoRepetidoAlEditarSolicitud() {
+        SolicitudCompra solicitud = SolicitudCompra.builder()
+                .id(16L).code("SC-16").status("PENDIENTE").build();
+        when(solicitudRepository.findById(16L)).thenReturn(Optional.of(solicitud));
+        when(productoRepository.findById(3L)).thenReturn(Optional.of(producto(3L, "BUJ-01", 1, 4)));
+
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+                () -> service().actualizarSolicitud(16L, new CrearSolicitudCompraRequest(null, List.of(
+                        new CrearSolicitudCompraRequest.Item(3L, 1),
+                        new CrearSolicitudCompraRequest.Item(3L, 2)))));
+
+        assertTrue(error.getMessage().contains("repetido"));
+        verify(solicitudRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void rechazaProductoInactivoAlEditarSolicitud() {
+        SolicitudCompra solicitud = SolicitudCompra.builder()
+                .id(17L).code("SC-17").status("PENDIENTE").build();
+        Producto inactivo = producto(4L, "OLD-01", 0, 1);
+        inactivo.setActive(false);
+        when(solicitudRepository.findById(17L)).thenReturn(Optional.of(solicitud));
+        when(productoRepository.findById(4L)).thenReturn(Optional.of(inactivo));
+
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+                () -> service().actualizarSolicitud(17L, new CrearSolicitudCompraRequest(null,
+                        List.of(new CrearSolicitudCompraRequest.Item(4L, 3)))));
+
+        assertTrue(error.getMessage().contains("inactivo"));
+        verify(solicitudRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void fallaAlEditarSolicitudInexistente() {
+        when(solicitudRepository.findById(99L)).thenReturn(Optional.empty());
+
+        assertThrows(ResourceNotFoundException.class, () -> service().actualizarSolicitud(99L,
+                new CrearSolicitudCompraRequest(null, List.of(new CrearSolicitudCompraRequest.Item(1L, 1)))));
+    }
+
+    private void assertRechazaEdicionEnEstado(String estado) {
+        SolicitudCompra solicitud = SolicitudCompra.builder()
+                .id(18L).code("SC-18").status(estado).build();
+        when(solicitudRepository.findById(18L)).thenReturn(Optional.of(solicitud));
+
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+                () -> service().actualizarSolicitud(18L, new CrearSolicitudCompraRequest(null,
+                        List.of(new CrearSolicitudCompraRequest.Item(1L, 1)))));
+
+        assertTrue(error.getMessage().contains("PENDIENTE"));
+        verify(solicitudRepository, never()).saveAndFlush(any());
     }
 
     private Producto producto(Long id, String code, int stock, int minimo) {

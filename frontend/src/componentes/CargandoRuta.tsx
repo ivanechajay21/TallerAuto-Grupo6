@@ -16,11 +16,11 @@ export default function RouteLoading({ fullscreen = false }: { fullscreen?: bool
   if (fullscreen) {
     return (
       <div className="flex h-dvh w-full flex-col items-center justify-center gap-5 bg-slate-50 dark:bg-slate-950">
-        <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-500 to-indigo-600 shadow-lg shadow-blue-500/30">
+        <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-500 to-blue-600 shadow-lg shadow-blue-500/30">
           <Wrench className="h-7 w-7 text-white" strokeWidth={2.2} />
         </div>
         <div className="h-1.5 w-40 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
-          <div className="h-full w-1/2 animate-pulse rounded-full bg-gradient-to-r from-blue-500 to-indigo-500" />
+          <div className="h-full w-1/2 animate-pulse rounded-full bg-gradient-to-r from-blue-500 to-blue-500" />
         </div>
       </div>
     );

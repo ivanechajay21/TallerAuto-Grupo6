@@ -1,0 +1,23 @@
+# Estadísticas de lenguaje en GitHub
+# Se excluyen documentación, evidencias y artefactos generados para que el
+# lenguaje principal refleje el código real del backend y frontend.
+# Con el código actual, Java queda por encima del 50% del lenguaje del repositorio.
+
+*.md linguist-documentation
+*.txt linguist-documentation
+docs/** linguist-documentation
+evidencias_librerias/** linguist-documentation
+evidencias_tdd/** linguist-documentation
+otros/** linguist-documentation
+infra/** linguist-documentation
+
+*.yml linguist-documentation
+*.yaml linguist-documentation
+*.xml linguist-documentation
+*.properties linguist-documentation
+
+package-lock.json linguist-generated
+frontend/package-lock.json linguist-generated
+**/dist/** linguist-generated
+**/target/** linguist-generated
+**/node_modules/** linguist-vendored

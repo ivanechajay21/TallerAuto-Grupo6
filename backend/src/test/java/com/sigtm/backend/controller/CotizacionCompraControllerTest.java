@@ -19,7 +19,9 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(controllers = CotizacionCompraController.class)
@@ -85,5 +87,28 @@ class CotizacionCompraControllerTest {
     void aceptar_sinPermiso_403() throws Exception {
         mockMvc.perform(post("/api/cotizaciones-compra/4/aceptar")).andExpect(status().isForbidden());
         verify(compraService, never()).aceptarCotizacion(4L);
+    }
+
+    @Test
+    @DisplayName("PATCH /api/cotizaciones-compra/{id}/anular con COMPRAS:ANULAR devuelve 200")
+    @WithMockUser(authorities = "COMPRAS:ANULAR")
+    void anular_ok() throws Exception {
+        OrdenCompra anulada = orden();
+        anulada.setStatus("ANULADA");
+        when(compraService.anularCotizacion(4L)).thenReturn(anulada);
+
+        mockMvc.perform(patch("/api/cotizaciones-compra/4/anular"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ANULADA"));
+
+        verify(compraService).anularCotizacion(4L);
+    }
+
+    @Test
+    @DisplayName("PATCH /api/cotizaciones-compra/{id}/anular sin permiso devuelve 403")
+    @WithMockUser(authorities = "COMPRAS:VER")
+    void anular_sinPermiso_403() throws Exception {
+        mockMvc.perform(patch("/api/cotizaciones-compra/4/anular")).andExpect(status().isForbidden());
+        verify(compraService, never()).anularCotizacion(4L);
     }
 }

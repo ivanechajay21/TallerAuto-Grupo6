@@ -26,4 +26,16 @@ public class CotizacionCompraController {
     public ResponseEntity<OrdenCompra> aceptar(@PathVariable Long id) {
         return ResponseEntity.ok(compraService.aceptarCotizacion(id));
     }
+
+    /**
+     * Anula una cotización vigente. Es idempotente: si ya está anulada responde 200.
+     *
+     * @param id identificador de la cotización
+     * @return la cotización con estado {@code ANULADA}
+     */
+    @PatchMapping("/{id}/anular")
+    @PreAuthorize("hasAuthority('COMPRAS:ANULAR')")
+    public ResponseEntity<OrdenCompra> anular(@PathVariable Long id) {
+        return ResponseEntity.ok(compraService.anularCotizacion(id));
+    }
 }

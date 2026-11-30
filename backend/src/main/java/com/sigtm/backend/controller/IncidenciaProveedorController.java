@@ -33,4 +33,17 @@ public class IncidenciaProveedorController {
     public ResponseEntity<ComprasResponses.IncidenciaProveedorResponse> resolver(@PathVariable Long id, @RequestParam String resolution) {
         return ResponseEntity.ok(service.resolverDto(id, resolution));
     }
+
+    /**
+     * Elimina una incidencia de proveedor.
+     *
+     * @param id identificador de la incidencia
+     * @return {@code 204 No Content}
+     */
+    @DeleteMapping("/{id}")
+    @PreAuthorize("hasAuthority('COMPRAS:EDITAR')")
+    public ResponseEntity<Void> eliminar(@PathVariable Long id) {
+        service.eliminar(id);
+        return ResponseEntity.noContent().build();
+    }
 }

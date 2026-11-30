@@ -119,6 +119,7 @@ public class WebSecurityConfig {
                         .requestMatchers(org.springframework.http.HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers("/api/autenticacion/perfil").authenticated()
                         .requestMatchers("/api/autenticacion/**").permitAll()
+                        .requestMatchers("/api/publico/**").permitAll()
                         .requestMatchers("/uploads/**").permitAll()
                         .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
                         .requestMatchers("/error").permitAll()

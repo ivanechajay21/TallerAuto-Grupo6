@@ -6,8 +6,12 @@ import com.sigtm.backend.model.OrdenTrabajo;
 import com.sigtm.backend.model.Vehiculo;
 import com.sigtm.backend.repository.CitaRepository;
 import com.sigtm.backend.repository.ClienteRepository;
+import com.sigtm.backend.repository.FacturaRepository;
 import com.sigtm.backend.repository.ItemOrdenTrabajoRepository;
+import com.sigtm.backend.repository.MovimientoInventarioRepository;
 import com.sigtm.backend.repository.OrdenTrabajoRepository;
+import com.sigtm.backend.repository.ProductoRepository;
+import com.sigtm.backend.repository.RecepcionVehiculoRepository;
 import com.sigtm.backend.repository.ServicioCatalogoRepository;
 import com.sigtm.backend.repository.UsuarioRepository;
 import com.sigtm.backend.repository.VehiculoRepository;
@@ -71,6 +75,18 @@ class OrdenTrabajoServicePaginadoTest {
     @Mock
     private ProductoService productoService;
 
+    @Mock
+    private ProductoRepository productoRepository;
+
+    @Mock
+    private MovimientoInventarioRepository movimientoInventarioRepository;
+
+    @Mock
+    private FacturaRepository facturaRepository;
+
+    @Mock
+    private RecepcionVehiculoRepository recepcionVehiculoRepository;
+
     @InjectMocks
     private OrdenTrabajoService service;
 
@@ -113,11 +129,11 @@ class OrdenTrabajoServicePaginadoTest {
                 .build();
     }
 
-    private void resumen(long total, long history, long active, long urgent, long ready, BigDecimal value) {
+    private void resumen(long total, long history, long urgent, long ready, BigDecimal value) {
         when(ordenTrabajoRepository.count()).thenReturn(total);
-        when(ordenTrabajoRepository.countByStatus("FINALIZADO")).thenReturn(history);
-        when(ordenTrabajoRepository.countByStatusNot("FINALIZADO")).thenReturn(active);
-        when(ordenTrabajoRepository.countByStatusNotAndPriorityIgnoreCase("FINALIZADO", "URGENTE"))
+        when(ordenTrabajoRepository.countByStatusIn(List.of("FINALIZADO", "ENTREGADO", "ANULADA"))).thenReturn(history);
+        when(ordenTrabajoRepository.countByStatusNotInAndPriorityIgnoreCase(
+                List.of("FINALIZADO", "ENTREGADO", "ANULADA"), "URGENTE"))
                 .thenReturn(urgent);
         when(ordenTrabajoRepository.countByStatus("LISTO_PARA_ENTREGA")).thenReturn(ready);
         when(itemOrdenTrabajoRepository.sumarValorActivo()).thenReturn(value);
@@ -126,13 +142,13 @@ class OrdenTrabajoServicePaginadoTest {
     @Test
     @DisplayName("buscarPaginado devuelve órdenes mapeadas y resumen global")
     void buscarPaginado_ok() {
-        OrdenTrabajo orden = orden(5L, "OT-000005", "ALTA", "EN_PROCESO");
+        OrdenTrabajo orden = orden(5L, "OT-000005", "ALTA", "EN_REPARACION");
         when(ordenTrabajoRepository.findAll(any(Specification.class), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(orden), PageRequest.of(0, 10), 20));
-        resumen(20, 8, 12, 3, 2, new BigDecimal("8750.50"));
+        resumen(20, 8, 3, 2, new BigDecimal("8750.50"));
 
         Map<String, Object> resultado = service.buscarPaginado(
-                0, 10, "activas", "XYZ", "EN_PROCESO", "ALTA", null,
+                0, 10, "activas", "XYZ", "EN_REPARACION", "ALTA", null,
                 false, false, false, false, "reciente");
 
         assertEquals(1, ((List<?>) resultado.get("content")).size());
@@ -140,7 +156,7 @@ class OrdenTrabajoServicePaginadoTest {
         Map<String, Object> fila = (Map<String, Object>) ((List<?>) resultado.get("content")).get(0);
         assertEquals(5L, fila.get("id"));
         assertEquals("OT-000005", fila.get("orderNumber"));
-        assertEquals("EN_PROCESO", fila.get("status"));
+        assertEquals("EN_REPARACION", fila.get("status"));
         assertEquals("ALTA", fila.get("priority"));
         assertEquals("XYZ-456", ((Map<?, ?>) fila.get("vehicle")).get("plate"));
         assertEquals("Torres", ((Map<?, ?>) fila.get("customer")).get("lastName"));
@@ -165,7 +181,7 @@ class OrdenTrabajoServicePaginadoTest {
     void buscarPaginado_normalizaParametros() {
         when(ordenTrabajoRepository.findAll(any(Specification.class), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 100), 0));
-        resumen(0, 0, 0, 0, 0, BigDecimal.ZERO);
+        resumen(0, 0, 0, 0, BigDecimal.ZERO);
 
         service.buscarPaginado(-9, 500, null, null, null, null, null,
                 false, false, false, false, "reciente");
@@ -181,8 +197,8 @@ class OrdenTrabajoServicePaginadoTest {
     @Test
     @DisplayName("buscarPaginado ordena por total y pagina en memoria")
     void buscarPaginado_ordenTotal() {
-        OrdenTrabajo menor = orden(1L, "OT-000001", "BAJA", "EN_PROCESO");
-        OrdenTrabajo mayor = orden(2L, "OT-000002", "ALTA", "EN_PROCESO");
+        OrdenTrabajo menor = orden(1L, "OT-000001", "BAJA", "EN_REPARACION");
+        OrdenTrabajo mayor = orden(2L, "OT-000002", "ALTA", "EN_REPARACION");
         mayor.setItems(List.of(ItemOrdenTrabajo.builder()
                 .id(10L)
                 .description("Cambio de pastillas")
@@ -191,7 +207,7 @@ class OrdenTrabajoServicePaginadoTest {
                 .status("COMPLETED")
                 .build()));
         when(ordenTrabajoRepository.findAll(any(Specification.class))).thenReturn(List.of(menor, mayor));
-        resumen(2, 0, 2, 1, 1, new BigDecimal("900"));
+        resumen(2, 0, 1, 1, new BigDecimal("900"));
 
         Map<String, Object> resultado = service.buscarPaginado(
                 0, 10, "activas", null, null, null, null,
@@ -209,9 +225,8 @@ class OrdenTrabajoServicePaginadoTest {
     @Test
     @DisplayName("buscarPaginado devuelve una página vacía sin errores")
     void buscarPaginado_vacio() {
-        when(ordenTrabajoRepository.findAll(any(Specification.class), any(Pageable.class)))
-                .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 10), 0));
-        resumen(0, 0, 0, 0, 0, BigDecimal.ZERO);
+        when(ordenTrabajoRepository.findAll(any(Specification.class))).thenReturn(List.of());
+        resumen(0, 0, 0, 0, BigDecimal.ZERO);
 
         Map<String, Object> resultado = service.buscarPaginado(
                 0, 10, "historial", null, null, null, null,

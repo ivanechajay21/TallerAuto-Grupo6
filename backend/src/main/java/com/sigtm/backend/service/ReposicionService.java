@@ -66,4 +66,84 @@ public class ReposicionService {
  @Transactional public ComprasResponses.SolicitudCompraResponse cambiarEstadoDto(Long id,String estado,String comment){return ComprasResponses.SolicitudCompraResponse.from(cambiarEstado(id,estado,comment));}
  @Transactional(readOnly=true) public List<HistorialSolicitudCompra> historial(Long id){if(!requests.existsById(id))throw new ResourceNotFoundException("Solicitud no encontrada");return history.findByRequestIdOrderByChangedAtDesc(id);}
  @Transactional public OrdenCompra convertirEnOrden(Long id,Long supplierId){SolicitudCompra s=requests.findById(id).orElseThrow(()->new ResourceNotFoundException("Solicitud no encontrada")); if(!"APROBADA".equals(s.getStatus()))throw new IllegalArgumentException("Solo se convierten solicitudes aprobadas"); OrdenCompra o=compraService.crearDesdeSolicitud(supplierId,s.getItems(),"Generada desde "+s.getCode()); s.setStatus("CONVERTIDA"); requests.save(s); return o;}
+
+ /**
+  * Actualiza las notas y las líneas de una solicitud de compra pendiente.
+  *
+  * <p>Solo las solicitudes en estado {@code PENDIENTE} pueden editarse; una vez
+  * aprobadas, rechazadas, canceladas o convertidas en orden quedan bloqueadas.
+  * Las líneas se reemplazan por completo mediante {@code orphanRemoval}, igual
+  * que en la creación, validando que cada producto exista, esté activo y no se
+  * repita, y que cada cantidad sea mayor a cero. El cambio se registra en el
+  * historial ({@code ACTUALIZACION}) y en la auditoría ({@code UPDATE}).</p>
+  *
+  * @param id      identificador de la solicitud
+  * @param request nuevos datos de la solicitud
+  * @return la solicitud persistida con sus líneas recalculadas
+  * @throws ResourceNotFoundException si la solicitud o algún producto no existe
+  * @throws IllegalArgumentException  si la solicitud no está pendiente o los datos no son válidos
+  */
+ @Transactional
+ public SolicitudCompra actualizarSolicitud(Long id, CrearSolicitudCompraRequest request) {
+  SolicitudCompra solicitud = requests.findById(id)
+          .orElseThrow(() -> new ResourceNotFoundException("Solicitud no encontrada"));
+  if (!"PENDIENTE".equals(solicitud.getStatus())) {
+   throw new IllegalArgumentException("Solo se puede editar una solicitud en estado PENDIENTE; la solicitud "
+           + solicitud.getCode() + " está en estado " + solicitud.getStatus());
+  }
+  if (request == null || request.items() == null || request.items().isEmpty()) {
+   throw new IllegalArgumentException("La solicitud debe incluir al menos una línea");
+  }
+  List<DetalleSolicitudCompra> lineas = new ArrayList<>();
+  Set<Long> ids = new HashSet<>();
+  for (CrearSolicitudCompraRequest.Item item : request.items()) {
+   if (item == null || item.productId() == null) {
+    throw new IllegalArgumentException("Cada línea debe indicar un producto");
+   }
+   if (item.quantity() == null || item.quantity() < 1) {
+    throw new IllegalArgumentException("La cantidad de cada línea debe ser mayor a cero");
+   }
+   if (!ids.add(item.productId())) {
+    throw new IllegalArgumentException("Producto repetido en solicitud");
+   }
+   Producto producto = products.findById(item.productId())
+           .orElseThrow(() -> new ResourceNotFoundException("Producto no encontrado"));
+   if (!Boolean.TRUE.equals(producto.getActive())) {
+    throw new IllegalArgumentException("El producto " + producto.getCode()
+            + " está inactivo y no puede incluirse en la solicitud");
+   }
+   lineas.add(DetalleSolicitudCompra.builder()
+           .request(solicitud)
+           .product(producto)
+           .quantity(item.quantity())
+           .build());
+  }
+  solicitud.getItems().clear();
+  solicitud.getItems().addAll(lineas);
+  solicitud.setNotes(limpiarTexto(request.notes()));
+  SolicitudCompra guardada = requests.saveAndFlush(solicitud);
+  history.save(HistorialSolicitudCompra.builder()
+          .request(guardada)
+          .previousStatus("PENDIENTE")
+          .newStatus("ACTUALIZACION")
+          .changedAt(LocalDateTime.now())
+          .comment("Solicitud actualizada")
+          .build());
+  audit.registrar("UPDATE", "SOLICITUD_COMPRA", guardada.getId(),
+          "Solicitud " + guardada.getCode() + " actualizada con " + guardada.getItems().size() + " línea(s)");
+  return guardada;
+ }
+
+ /** Variante DTO de {@link #actualizarSolicitud(Long, CrearSolicitudCompraRequest)}. */
+ @Transactional
+ public ComprasResponses.SolicitudCompraResponse actualizarSolicitudDto(Long id, CrearSolicitudCompraRequest request) {
+  return ComprasResponses.SolicitudCompraResponse.from(actualizarSolicitud(id, request));
+ }
+
+ /** Normaliza un texto libre: recorta espacios y convierte el vacío en {@code null}. */
+ private String limpiarTexto(String value) {
+  if (value == null) return null;
+  String trimmed = value.trim();
+  return trimmed.isEmpty() ? null : trimmed;
+ }
 }

@@ -11,17 +11,22 @@ import {
   Eye,
   Info,
   LayoutDashboard,
+  Lock,
   PackageSearch,
+  Pencil,
   PieChart,
   Plus,
   RefreshCw,
   ShoppingCart,
+  Trash2,
   TrendingUp,
   Wallet,
   Search,
+  ShieldCheck,
   X,
 } from 'lucide-react';
 import AccionesTabla from '../componentes/interfaz/AccionesTabla';
+import CalidadProveedores from '../componentes/CalidadProveedores';
 import ResponsiveTable from '../componentes/interfaz/TablaAdaptable';
 import type { ResponsiveColumn } from '../componentes/interfaz/TablaAdaptable';
 import ConfirmDialog from '../componentes/interfaz/DialogoConfirmacion';
@@ -40,6 +45,7 @@ import TarjetaMetrica from '../componentes/interfaz/TarjetaMetrica';
 import { useToast } from '../componentes/interfaz/Avisos';
 import { usePermissions } from '../contexto/ContextoPermisos';
 import { cn } from '../lib/utilidades';
+import { deleteForecast, setPolicyActive, updatePayable, updatePurchaseRequest } from '../servicios/abastecimientoAdminServicio';
 import { getAllProducts } from '../servicios/productosServicio';
 import type { Product } from '../servicios/productosServicio';
 import {
@@ -50,6 +56,8 @@ import {
   createPayable,
   createPlan,
   createPurchaseRequest,
+  deactivateBudget,
+  deletePlan,
   generatePlan,
   getBudget,
   getForecasts,
@@ -66,6 +74,7 @@ import {
   saveBudget,
   saveForecast,
   savePolicy,
+  updatePlan,
 } from '../servicios/comprasServicio';
 import type {
   BudgetStatus,
@@ -81,11 +90,13 @@ import type {
   SupplyPolicy,
 } from '../servicios/comprasServicio';
 
-type Tab = 'dashboard' | 'replenishment' | 'planning' | 'forecast' | 'requests' | 'payables' | 'budget';
+type Tab = 'dashboard' | 'replenishment' | 'planning' | 'forecast' | 'requests' | 'payables' | 'budget' | 'quality';
 
 const money = (value: number) =>
   (value || 0).toLocaleString('es-PE', { style: 'currency', currency: 'PEN' });
 const date = (value?: string) => (value ? new Date(value).toLocaleDateString('es-PE') : '—');
+const paidAmount = (item: Payable) =>
+  (item.payments || []).reduce((sum, payment) => sum + (Number(payment.amount) || 0), 0);
 
 export default function Supply() {
   const toast = useToast();
@@ -94,6 +105,8 @@ export default function Supply() {
   const canCreate = hasPermission('COMPRAS:CREAR');
   const canApprove = hasPermission('COMPRAS:APROBAR');
   const canCancelPayable = hasPermission('COMPRAS:ANULAR');
+  const canViewProducts = hasPermission('PRODUCTOS:VER');
+  const canViewSuppliers = hasPermission('PROVEEDORES:VER');
 
   const [tab, setTab] = useState<Tab>('dashboard');
   const [dashboard, setDashboard] = useState<SupplyDashboard | null>(null);
@@ -113,10 +126,21 @@ export default function Supply() {
   const [saving, setSaving] = useState(false);
   const [policyOpen, setPolicyOpen] = useState(false);
   const [policyForm, setPolicyForm] = useState({ productId: 0, supplierId: '', reorderPoint: 5, minimumLot: 1, targetStock: 10, leadTimeDays: 0 });
+  const [policyToEdit, setPolicyToEdit] = useState<SupplyPolicy | null>(null);
+  const [policyToDelete, setPolicyToDelete] = useState<SupplyPolicy | null>(null);
   const [planOpen, setPlanOpen] = useState(false);
   const [planForm, setPlanForm] = useState({ period: new Date().toISOString().slice(0, 7), notes: '', productId: 0, quantity: 1 });
+  const [planToEdit, setPlanToEdit] = useState<SupplyPlan | null>(null);
+  const [planEditForm, setPlanEditForm] = useState<{
+    period: string;
+    notes: string;
+    items: Array<{ productId: number; suggestedQuantity: number }>;
+  }>({ period: new Date().toISOString().slice(0, 7), notes: '', items: [] });
+  const [planToDelete, setPlanToDelete] = useState<SupplyPlan | null>(null);
+  const [confirmDeactivateBudget, setConfirmDeactivateBudget] = useState(false);
   const [forecastOpen, setForecastOpen] = useState(false);
   const [forecastForm, setForecastForm] = useState({ productId: 0, forecastQuantity: 0, safetyStock: 0, notes: '' });
+  const [forecastToDelete, setForecastToDelete] = useState<Forecast | null>(null);
   const [paying, setPaying] = useState<Payable | null>(null);
   const [payForm, setPayForm] = useState({ amount: 0, method: 'TRANSFER', reference: '' });
   const [confirmPayable, setConfirmPayable] = useState<Payable | null>(null);
@@ -130,6 +154,11 @@ export default function Supply() {
   const [requestHistory, setRequestHistory] = useState<PurchaseRequestHistory[]>([]);
   const [requestToConvert, setRequestToConvert] = useState<PurchaseRequest | null>(null);
   const [requestSupplierId, setRequestSupplierId] = useState(0);
+  const [requestToEdit, setRequestToEdit] = useState<PurchaseRequest | null>(null);
+  const [requestEditForm, setRequestEditForm] = useState<{
+    notes: string;
+    items: Array<{ productId: number; quantity: number }>;
+  }>({ notes: '', items: [] });
   const [invoiceOpen, setInvoiceOpen] = useState(false);
   const [invoiceForm, setInvoiceForm] = useState({
     purchaseOrderId: 0,
@@ -139,13 +168,22 @@ export default function Supply() {
     total: 0,
   });
   const [payableStatus, setPayableStatus] = useState('TODOS');
+  const [payableToEdit, setPayableToEdit] = useState<Payable | null>(null);
+  const [payableEditForm, setPayableEditForm] = useState({
+    number: '',
+    issueDate: new Date().toISOString().slice(0, 10),
+    dueDate: new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10),
+    total: 0,
+  });
 
   const loadAll = async () => {
     setLoading(true);
     try {
       const [board, suggestionList, policyList, planList, requestList, orderList, payableList, productList, supplierList] = await Promise.all([
         getSupplyDashboard(), getReplenishmentSuggestions(), getPolicies(), getPlans(), getPurchaseRequests(),
-        getPurchases(), getPayables(), getAllProducts({ incluirInactivos: false }), getSuppliers(false),
+        getPurchases(), getPayables(),
+        canViewProducts ? getAllProducts({ incluirInactivos: false }) : Promise.resolve([] as Product[]),
+        canViewSuppliers ? getSuppliers(false) : Promise.resolve([] as Supplier[]),
       ]);
       setDashboard(board);
       setSuggestions(suggestionList);
@@ -258,6 +296,115 @@ export default function Supply() {
     }
   };
 
+  const openRequestEdit = (request: PurchaseRequest) => {
+    setRequestToEdit(request);
+    setRequestEditForm({
+      notes: request.notes || '',
+      items: request.items.map((item) => ({
+        productId: item.product.id,
+        quantity: item.quantity,
+      })),
+    });
+  };
+
+  const productForRequestLine = (productId: number) =>
+    products.find((product) => product.id === productId)
+    || requestToEdit?.items.find((item) => item.product.id === productId)?.product;
+
+  const addRequestEditLine = () => {
+    const used = new Set(requestEditForm.items.map((item) => item.productId));
+    const next = products.find((product) => !used.has(product.id)) || products[0];
+    if (!next) {
+      toast.error('Validación', 'No hay productos disponibles para agregar.');
+      return;
+    }
+    setRequestEditForm((current) => ({
+      ...current,
+      items: [...current.items, { productId: next.id, quantity: 1 }],
+    }));
+  };
+
+  const saveRequestEdit = async () => {
+    if (!requestToEdit) return;
+    if (requestEditForm.items.length === 0) {
+      toast.error('Validación', 'La solicitud debe conservar al menos una línea.');
+      return;
+    }
+    if (requestEditForm.items.some((item) => !Number.isInteger(item.quantity) || item.quantity < 1)) {
+      toast.error('Validación', 'Las cantidades deben ser números enteros mayores a cero.');
+      return;
+    }
+    if (new Set(requestEditForm.items.map((item) => item.productId)).size !== requestEditForm.items.length) {
+      toast.error('Validación', 'No se puede repetir un producto en la solicitud.');
+      return;
+    }
+    setSaving(true);
+    try {
+      await updatePurchaseRequest(requestToEdit.id, {
+        notes: requestEditForm.notes.trim() || undefined,
+        items: requestEditForm.items,
+      });
+      toast.success('Solicitud actualizada', 'Las notas y líneas quedaron guardadas.');
+      setRequestToEdit(null);
+      await loadAll();
+    } catch (error: any) {
+      toast.error('Error', error?.response?.data?.message || 'No se pudo actualizar la solicitud.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const openPayableEdit = (item: Payable) => {
+    setPayableToEdit(item);
+    setPayableEditForm({
+      number: item.number,
+      issueDate: item.issueDate?.slice(0, 10) || new Date().toISOString().slice(0, 10),
+      dueDate: item.dueDate?.slice(0, 10) || new Date().toISOString().slice(0, 10),
+      total: item.total,
+    });
+  };
+
+  const savePayableEdit = async () => {
+    if (!payableToEdit) return;
+    if (!payableEditForm.number.trim()) {
+      toast.error('Validación', 'El número de factura es obligatorio.');
+      return;
+    }
+    if (!payableEditForm.issueDate || !payableEditForm.dueDate) {
+      toast.error('Validación', 'Las fechas de emisión y vencimiento son obligatorias.');
+      return;
+    }
+    if (payableEditForm.dueDate < payableEditForm.issueDate) {
+      toast.error('Validación', 'La fecha de vencimiento no puede ser anterior a la emisión.');
+      return;
+    }
+    if (payableEditForm.total <= 0) {
+      toast.error('Validación', 'El total de la factura debe ser mayor a cero.');
+      return;
+    }
+    const paid = paidAmount(payableToEdit);
+    if (payableEditForm.total < paid) {
+      toast.error('Validación', `El total no puede ser menor a lo pagado (${money(paid)}).`);
+      return;
+    }
+    setSaving(true);
+    try {
+      await updatePayable(payableToEdit.id, {
+        number: payableEditForm.number.trim(),
+        issueDate: payableEditForm.issueDate,
+        dueDate: payableEditForm.dueDate,
+        total: payableEditForm.total,
+      });
+      toast.success('Factura actualizada', 'El saldo y el estado se recalcularon con el nuevo total.');
+      setPayableToEdit(null);
+      await loadAll();
+    } catch (error: any) {
+      toast.error('Error', error?.response?.data?.message || 'No se pudo actualizar la factura.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const openInvoice = () => {
     const order = purchaseOrders.find((item) => ['RECIBIDA', 'PARCIAL'].includes(item.status));
     setInvoiceForm({
@@ -302,6 +449,53 @@ export default function Supply() {
     }
   };
 
+  const policyForProduct = (productId: number) =>
+    policies.find((policy) => policy.product.id === productId);
+
+  const openPolicyCreate = () => {
+    setPolicyToEdit(null);
+    setPolicyForm((current) => {
+      const productId = current.productId || products[0]?.id || 0;
+      const policy = productId ? policyForProduct(productId) : undefined;
+      return {
+        productId,
+        supplierId: policy?.preferredSupplier ? String(policy.preferredSupplier.id) : current.supplierId,
+        reorderPoint: policy?.reorderPoint ?? current.reorderPoint,
+        minimumLot: policy?.minimumLot ?? current.minimumLot,
+        targetStock: policy?.targetStock ?? current.targetStock,
+        leadTimeDays: policy?.leadTimeDays ?? current.leadTimeDays,
+      };
+    });
+    setPolicyOpen(true);
+  };
+
+  const openPolicyEdit = (suggestion: ReplenishmentSuggestion) => {
+    const policy = policyForProduct(suggestion.productId);
+    setPolicyToEdit(policy ?? null);
+    setPolicyForm({
+      productId: suggestion.productId,
+      supplierId: String(policy?.preferredSupplier?.id ?? suggestion.preferredSupplierId ?? ''),
+      reorderPoint: policy?.reorderPoint ?? suggestion.reorderPoint ?? 5,
+      minimumLot: policy?.minimumLot ?? suggestion.minimumLot ?? 1,
+      targetStock: policy?.targetStock ?? suggestion.targetStock ?? 10,
+      leadTimeDays: policy?.leadTimeDays ?? suggestion.leadTimeDays ?? 0,
+    });
+    setPolicyOpen(true);
+  };
+
+  const changePolicyProduct = (productId: number) => {
+    const policy = policyForProduct(productId);
+    setPolicyForm((current) => ({
+      ...current,
+      productId,
+      supplierId: policy?.preferredSupplier ? String(policy.preferredSupplier.id) : '',
+      reorderPoint: policy?.reorderPoint ?? current.reorderPoint,
+      minimumLot: policy?.minimumLot ?? current.minimumLot,
+      targetStock: policy?.targetStock ?? current.targetStock,
+      leadTimeDays: policy?.leadTimeDays ?? current.leadTimeDays,
+    }));
+  };
+
   const savePolicyForm = async () => {
     if (!policyForm.productId) {
       toast.error('Validación', 'Selecciona un producto.');
@@ -319,11 +513,27 @@ export default function Supply() {
         targetStock: policyForm.targetStock,
         leadTimeDays: policyForm.leadTimeDays,
       });
-      toast.success('Política guardada');
+      toast.success(policyToEdit ? 'Política actualizada' : 'Política guardada');
       setPolicyOpen(false);
+      setPolicyToEdit(null);
       loadAll();
     } catch (error: any) {
       toast.error('Error', error?.response?.data?.message || 'No se pudo guardar la política.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const deletePolicyConfirmed = async () => {
+    if (!policyToDelete) return;
+    setSaving(true);
+    try {
+      await setPolicyActive(policyToDelete.id, false);
+      toast.success('Política eliminada', `${policyToDelete.product.name} volverá a usar la reposición básica.`);
+      setPolicyToDelete(null);
+      await loadAll();
+    } catch (error: any) {
+      toast.error('Error', error?.response?.data?.message || 'No se pudo eliminar la política.');
     } finally {
       setSaving(false);
     }
@@ -355,6 +565,83 @@ export default function Supply() {
     }
   };
 
+  const openPlanEdit = (plan: SupplyPlan) => {
+    setPlanToEdit(plan);
+    setPlanEditForm({
+      period: plan.period,
+      notes: plan.notes || '',
+      items: plan.items.map((item) => ({
+        productId: item.product.id,
+        suggestedQuantity: item.suggestedQuantity,
+      })),
+    });
+  };
+
+  const savePlanEdit = async () => {
+    if (!planToEdit) return;
+    if (!planEditForm.period) {
+      toast.error('Validación', 'Selecciona el período del plan.');
+      return;
+    }
+    if (planEditForm.items.length === 0) {
+      toast.error('Validación', 'El plan debe conservar al menos una línea.');
+      return;
+    }
+    if (planEditForm.items.some((item) => !Number.isInteger(item.suggestedQuantity) || item.suggestedQuantity < 1)) {
+      toast.error('Validación', 'Las cantidades deben ser números enteros mayores a cero.');
+      return;
+    }
+    setSaving(true);
+    try {
+      await updatePlan(planToEdit.id, {
+        period: planEditForm.period,
+        notes: planEditForm.notes.trim() || undefined,
+        items: planEditForm.items,
+      });
+      toast.success('Plan actualizado', 'Las líneas y el período quedaron guardados.');
+      setPlanToEdit(null);
+      await loadAll();
+    } catch (error: any) {
+      toast.error('Error', error?.response?.data?.message || 'No se pudo actualizar el plan.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const deletePlanConfirmed = async () => {
+    if (!planToDelete) return;
+    setSaving(true);
+    try {
+      await deletePlan(planToDelete.id);
+      toast.success('Plan eliminado', `Se eliminó ${planToDelete.code}.`);
+      setPlanToDelete(null);
+      await loadAll();
+    } catch (error: any) {
+      toast.error('Error', error?.response?.data?.message || 'No se pudo eliminar el plan.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const deactivateBudgetConfirmed = async () => {
+    setSaving(true);
+    try {
+      await deactivateBudget(period);
+      toast.success('Presupuesto desactivado', 'Guarda nuevamente el período para reactivarlo.');
+      setConfirmDeactivateBudget(false);
+      const updated = await getBudget(period);
+      setBudget(updated);
+      setBudgetForm({
+        limitAmount: updated.limitAmount ?? 0,
+        alertPercentage: updated.alertPercentage ?? 80,
+      });
+    } catch (error: any) {
+      toast.error('Error', error?.response?.data?.message || 'No se pudo desactivar el presupuesto.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const saveForecastForm = async () => {
     if (!forecastForm.productId) {
       toast.error('Validación', 'Selecciona un producto.');
@@ -378,6 +665,22 @@ export default function Supply() {
       setForecasts(data);
     } catch (error: any) {
       toast.error('Error', error?.response?.data?.message || 'No se pudo guardar el pronóstico.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const deleteForecastConfirmed = async () => {
+    if (!forecastToDelete) return;
+    setSaving(true);
+    try {
+      await deleteForecast(forecastToDelete.id);
+      toast.success('Pronóstico eliminado', `${forecastToDelete.product.name} · ${forecastToDelete.period}`);
+      setForecastToDelete(null);
+      const data = await getForecasts(period);
+      setForecasts(data);
+    } catch (error: any) {
+      toast.error('Error', error?.response?.data?.message || 'No se pudo eliminar el pronóstico.');
     } finally {
       setSaving(false);
     }
@@ -463,26 +766,34 @@ export default function Supply() {
     { value: 'requests', label: 'Solicitudes', icon: ClipboardList, count: requests.length },
     { value: 'payables', label: 'Cuentas por pagar', icon: Wallet, count: payables.length },
     { value: 'budget', label: 'Presupuesto', icon: PieChart },
+    { value: 'quality', label: 'Calidad de proveedores', icon: ShieldCheck },
   ];
 
   const budgetUsage = budget ? Math.min(100, Math.max(0, Number(budget.percentageUsed))) : 0;
   const budgetLabel = new Intl.DateTimeFormat('es-PE', { month: 'long', year: 'numeric' })
     .format(new Date(`${period}-01T00:00:00`));
-  const budgetTone = budget?.status === 'EXCEDIDO'
-    ? 'red'
-    : budget?.status === 'ALERTA'
-      ? 'amber'
-      : 'emerald';
-  const budgetBadge = budgetTone === 'red'
-    ? 'bg-red-50 text-red-700 dark:bg-red-500/15 dark:text-red-300'
-    : budgetTone === 'amber'
-      ? 'bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300'
-      : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300';
-  const budgetBar = budgetTone === 'red'
-    ? 'bg-red-500'
-    : budgetTone === 'amber'
-      ? 'bg-amber-500'
-      : 'bg-emerald-500';
+  const budgetInactive = budget?.active === false;
+  const budgetTone = budgetInactive
+    ? 'slate'
+    : budget?.status === 'EXCEDIDO'
+      ? 'red'
+      : budget?.status === 'ALERTA'
+        ? 'amber'
+        : 'emerald';
+  const budgetBadge = budgetTone === 'slate'
+    ? 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+    : budgetTone === 'red'
+      ? 'bg-red-50 text-red-700 dark:bg-red-500/15 dark:text-red-300'
+      : budgetTone === 'amber'
+        ? 'bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300'
+        : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300';
+  const budgetBar = budgetTone === 'slate'
+    ? 'bg-slate-400'
+    : budgetTone === 'red'
+      ? 'bg-red-500'
+      : budgetTone === 'amber'
+        ? 'bg-amber-500'
+        : 'bg-emerald-500';
 
   const visibleSuggestions = suggestions.filter((item) => {
     const q = suggestionQuery.toLowerCase().trim();
@@ -511,13 +822,45 @@ export default function Supply() {
     { key: 'quantity', header: 'Sugerido', className: 'text-right', render: (item) => <span className="font-bold tabular-nums text-blue-700 dark:text-blue-300">{item.suggestedQuantity}</span> },
     { key: 'policy', header: 'Política', render: (item) => <span className="text-xs">{item.policyApplied ? `Sí · plazo ${item.leadTimeDays} días` : 'Básica'}</span> },
     { key: 'supplier', header: 'Proveedor preferido', hideOnMobile: true, render: (item) => <span className="text-xs">{item.preferredSupplier || '—'}</span> },
+    {
+      key: 'actions',
+      header: '',
+      className: 'text-right',
+      render: (item) => {
+        if (!canEdit) return null;
+        const policy = policyForProduct(item.productId);
+        return (
+          <AccionesTabla
+            acciones={[
+              ...(canViewProducts
+                ? [{
+                    label: 'Editar',
+                    icon: Pencil,
+                    title: policy ? 'Editar política de reposición' : 'Configurar política de reposición',
+                    onClick: () => openPolicyEdit(item),
+                  }]
+                : []),
+              ...(policy
+                ? [{
+                    label: 'Eliminar',
+                    icon: Trash2,
+                    title: 'Eliminar política de reposición',
+                    tone: 'danger' as const,
+                    onClick: () => setPolicyToDelete(policy),
+                  }]
+                : []),
+            ]}
+          />
+        );
+      },
+    },
   ];
 
   const planColumns: ResponsiveColumn<SupplyPlan>[] = [
     { key: 'code', header: 'Plan', render: (plan) => <div><p className="font-mono text-xs font-bold">{plan.code}</p><p className="text-xs text-slate-500">{plan.period}</p></div> },
     { key: 'status', header: 'Estado', render: (plan) => (
       <span className={cn(
-        'rounded-full px-2 py-1 text-[10px] font-bold',
+        'rounded-full px-2 py-1 text-[11px] font-bold',
         plan.status === 'BORRADOR'
           ? 'bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300'
           : plan.status === 'APROBADO'
@@ -528,12 +871,49 @@ export default function Supply() {
       </span>
     ) },
     { key: 'items', header: 'Líneas', className: 'text-right', render: (plan) => <span className="tabular-nums">{plan.items.length}</span> },
-    { key: 'actions', header: '', className: 'text-right', render: (plan) => canApprove && plan.status === 'BORRADOR' ? (
-      <button onClick={async () => {
-        try { await convertPlan(plan.id); toast.success('Solicitud generada'); loadAll(); }
-        catch (error: any) { toast.error('Error', error?.response?.data?.message || 'No se pudo convertir el plan.'); }
-      }} className="rounded-lg bg-blue-600 px-2.5 py-1 text-xs font-bold text-white">Convertir</button>
-    ) : null },
+    {
+      key: 'actions',
+      header: '',
+      className: 'text-right',
+      render: (plan) => {
+        const editable = canEdit && plan.status === 'BORRADOR';
+        const convertible = canApprove && plan.status === 'BORRADOR';
+        if (!editable && !convertible) return null;
+        return (
+          <AccionesTabla
+            acciones={[
+              ...(editable
+                ? [
+                    { label: 'Editar', icon: Pencil, onClick: () => openPlanEdit(plan) },
+                    {
+                      label: 'Eliminar',
+                      icon: Trash2,
+                      tone: 'danger' as const,
+                      onClick: () => setPlanToDelete(plan),
+                    },
+                  ]
+                : []),
+              ...(convertible
+                ? [{
+                    label: 'Convertir',
+                    icon: ArrowRightLeft,
+                    tone: 'primary' as const,
+                    onClick: async () => {
+                      try {
+                        await convertPlan(plan.id);
+                        toast.success('Solicitud generada');
+                        loadAll();
+                      } catch (error: any) {
+                        toast.error('Error', error?.response?.data?.message || 'No se pudo convertir el plan.');
+                      }
+                    },
+                  }]
+                : []),
+            ]}
+          />
+        );
+      },
+    },
   ];
 
   const forecastColumns: ResponsiveColumn<Forecast>[] = [
@@ -577,20 +957,29 @@ export default function Supply() {
       header: '',
       className: 'text-right',
       render: (item) => canEdit ? (
-        <button
-          onClick={() => {
-            setForecastForm({
-              productId: item.product.id,
-              forecastQuantity: item.forecastQuantity,
-              safetyStock: item.safetyStock,
-              notes: item.notes || '',
-            });
-            setForecastOpen(true);
-          }}
-          className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-800"
-        >
-          Editar
-        </button>
+        <AccionesTabla
+          acciones={[
+            {
+              label: 'Editar',
+              icon: Pencil,
+              onClick: () => {
+                setForecastForm({
+                  productId: item.product.id,
+                  forecastQuantity: item.forecastQuantity,
+                  safetyStock: item.safetyStock,
+                  notes: item.notes || '',
+                });
+                setForecastOpen(true);
+              },
+            },
+            {
+              label: 'Eliminar',
+              icon: Trash2,
+              tone: 'danger' as const,
+              onClick: () => setForecastToDelete(item),
+            },
+          ]}
+        />
       ) : null,
     },
   ];
@@ -622,7 +1011,7 @@ export default function Supply() {
       header: 'Estado',
       render: (request) => (
         <span className={cn(
-          'rounded-full px-2 py-1 text-[10px] font-bold',
+          'rounded-full px-2 py-1 text-[11px] font-bold',
           request.status === 'PENDIENTE' ? 'bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300'
             : request.status === 'APROBADA' ? 'bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300'
               : request.status === 'CONVERTIDA' ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300'
@@ -652,13 +1041,17 @@ export default function Supply() {
         <AccionesTabla
           acciones={[
             { label: 'Ver', icon: Eye, onClick: () => void openRequest(request) },
+            ...(canEdit && request.status === 'PENDIENTE'
+              ? [{ label: 'Editar', icon: Pencil, onClick: () => openRequestEdit(request) }]
+              : []),
             ...(canApprove && request.status === 'PENDIENTE'
               ? [
                   { label: 'Aprobar', icon: Check, tone: 'primary' as const, onClick: () => void decideRequest(request, 'APROBADA') },
                   { label: 'Rechazar', icon: Ban, tone: 'danger' as const, onClick: () => void decideRequest(request, 'RECHAZADA') },
+                  { label: 'Cancelar', icon: X, tone: 'danger' as const, onClick: () => void decideRequest(request, 'CANCELADA') },
                 ]
               : []),
-            ...(canCreate && request.status === 'APROBADA'
+            ...(canCreate && canViewSuppliers && suppliers.length > 0 && request.status === 'APROBADA'
               ? [{ label: 'Convertir', icon: ArrowRightLeft, tone: 'success' as const, onClick: () => openConvertRequest(request) }]
               : []),
           ]}
@@ -673,7 +1066,7 @@ export default function Supply() {
     { key: 'balance', header: 'Saldo', className: 'text-right', render: (item) => <span className="font-semibold tabular-nums">{money(item.balance)}</span> },
     { key: 'status', header: 'Estado', render: (item) => (
       <span className={cn(
-        'rounded-full px-2 py-1 text-[10px] font-bold',
+        'rounded-full px-2 py-1 text-[11px] font-bold',
         item.status === 'PENDIENTE'
           ? 'bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300'
           : item.status === 'PARCIAL'
@@ -690,6 +1083,9 @@ export default function Supply() {
     { key: 'actions', header: '', className: 'text-right', render: (item) => (
       <AccionesTabla
         acciones={[
+          ...(canEdit && ['PENDIENTE', 'PARCIAL'].includes(item.status)
+            ? [{ label: 'Editar', icon: Pencil, onClick: () => openPayableEdit(item) }]
+            : []),
           ...(canApprove && ['PENDIENTE', 'PARCIAL'].includes(item.status)
             ? [{
                 label: 'Pagar',
@@ -719,7 +1115,7 @@ export default function Supply() {
       >
         <RefreshCw size={14} className={cn(loading && 'animate-spin')} /> Actualizar
       </button>
-      {canEdit && (
+      {canEdit && canViewProducts && products.length > 0 && (
         <button onClick={() => setPlanOpen(true)} className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm shadow-blue-600/20 transition hover:bg-blue-500">
           <Plus size={17} /> Nuevo plan
         </button>
@@ -732,27 +1128,51 @@ export default function Supply() {
       <EncabezadoModulo
         eyebrow="Operación de abastecimiento"
         title="Abastecimiento"
-        description="Reposición, planificación, presupuesto, solicitudes y cuentas por pagar en una vista ordenada."
+        description="Reposición, planificación, presupuesto, solicitudes, cuentas por pagar y calidad de proveedores en una vista ordenada."
         icon={PackageSearch}
         actions={headerActions}
         meta={(
           <>
-            <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-semibold text-slate-500 dark:bg-slate-800 dark:text-slate-300">
+            <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-500 dark:bg-slate-800 dark:text-slate-300">
               {suggestions.length} sugerencia(s)
             </span>
-            <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-semibold text-slate-500 dark:bg-slate-800 dark:text-slate-300">
+            <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-500 dark:bg-slate-800 dark:text-slate-300">
               {requests.length} solicitud(es)
             </span>
           </>
         )}
       />
 
+      {(!canViewProducts || !canViewSuppliers) && (
+        <div
+          role="status"
+          className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50/80 p-4 text-sm leading-relaxed text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200"
+        >
+          <AlertTriangle size={18} className="mt-0.5 shrink-0" />
+          <div className="space-y-1">
+            <p className="font-semibold">Acceso parcial a abastecimiento</p>
+            {!canViewProducts && (
+              <p>
+                Tu rol no incluye <strong>PRODUCTOS:VER</strong>; no se cargó el catálogo y algunas
+                acciones están limitadas (crear planes, políticas, pronósticos y solicitudes).
+              </p>
+            )}
+            {!canViewSuppliers && (
+              <p>
+                Tu rol no incluye <strong>PROVEEDORES:VER</strong>; no se cargaron los proveedores y
+                quedan limitadas las solicitudes convertidas, facturas y selectores de proveedor.
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {[
           { label: 'Sugerencias de reposición', value: suggestions.length, icon: PackageSearch, tone: 'amber' as const, target: 'replenishment' as Tab },
           { label: 'Planes de compra', value: plans.length, icon: CalendarClock, tone: 'blue' as const, target: 'planning' as Tab },
           { label: 'Cuentas por pagar', value: payables.length, icon: Wallet, tone: 'violet' as const, target: 'payables' as Tab },
-          { label: `Presupuesto usado · ${budgetUsage}%`, value: budget ? money(budget.committedAmount) : '—', icon: PieChart, tone: budgetTone as 'red' | 'amber' | 'emerald', target: 'budget' as Tab },
+          { label: budgetInactive ? 'Presupuesto desactivado' : `Presupuesto usado · ${budgetUsage}%`, value: budget ? money(budget.committedAmount) : '—', icon: PieChart, tone: budgetTone as 'red' | 'amber' | 'emerald' | 'slate', target: 'budget' as Tab },
         ].map((card) => (
           <TarjetaMetrica
             key={card.label}
@@ -786,7 +1206,7 @@ export default function Supply() {
             ].map(([label, value, Icon]: any) => (
               <div key={label} className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900">
                 <Icon size={17} className="text-blue-600" />
-                <p className="mt-2 text-xl font-bold">{value}</p>
+                <p className="mt-2 text-xl font-bold tabular-nums">{value}</p>
                 <p className="text-xs text-slate-500">{label}</p>
               </div>
             ))}
@@ -796,14 +1216,26 @@ export default function Supply() {
               <h2 className="font-semibold">Acciones sugeridas</h2>
               <div className="mt-3 space-y-2">
                 {dashboard.actions.map((action) => <p key={action.message} className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-500/10 dark:text-amber-200">{action.message}</p>)}
-                {dashboard.actions.length === 0 && <p className="text-sm text-slate-500">Sin acciones pendientes.</p>}
+                {dashboard.actions.length === 0 && (
+                  <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50/50 px-3 py-6 text-center dark:border-slate-700 dark:bg-slate-800/20">
+                    <Check size={18} className="text-emerald-500 dark:text-emerald-400" />
+                    <p className="mt-2 text-xs font-semibold text-slate-500 dark:text-slate-400">Sin acciones pendientes.</p>
+                    <p className="mt-0.5 text-[11px] text-slate-400">No hay alertas de abastecimiento por ahora.</p>
+                  </div>
+                )}
               </div>
             </div>
             <div className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900">
               <h2 className="font-semibold">Proveedores destacados</h2>
               <div className="mt-3 space-y-2">
-                {dashboard.topSuppliers.map((supplier) => <div key={supplier.supplierId} className="flex justify-between text-sm"><span>{supplier.supplier}</span><span className="font-bold">{supplier.averageScore} ⭐</span></div>)}
-                {dashboard.topSuppliers.length === 0 && <p className="text-sm text-slate-500">Sin evaluaciones registradas.</p>}
+                {dashboard.topSuppliers.map((supplier) => <div key={supplier.supplierId} className="flex justify-between text-sm"><span>{supplier.supplier}</span><span className="font-bold tabular-nums">{supplier.averageScore} ⭐</span></div>)}
+                {dashboard.topSuppliers.length === 0 && (
+                  <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50/50 px-3 py-6 text-center dark:border-slate-700 dark:bg-slate-800/20">
+                    <ShieldCheck size={18} className="text-slate-400 dark:text-slate-500" />
+                    <p className="mt-2 text-xs font-semibold text-slate-500 dark:text-slate-400">Sin evaluaciones registradas.</p>
+                    <p className="mt-0.5 text-[11px] text-slate-400">Las evaluaciones de proveedores aparecerán aquí.</p>
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -830,8 +1262,8 @@ export default function Supply() {
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-500 dark:bg-slate-800 dark:text-slate-300">{visibleSuggestions.length} sugerencia(s)</span>
-                {canEdit && <button onClick={() => setPolicyOpen(true)} className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold dark:border-slate-700">Configurar política</button>}
-                {canCreate && <button onClick={requestFromSuggestions} className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3 py-2 text-xs font-semibold text-white"><Plus size={14} /> Solicitud</button>}
+                {canEdit && canViewProducts && <button onClick={openPolicyCreate} className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold dark:border-slate-700">Configurar política</button>}
+                {canCreate && canViewProducts && <button onClick={requestFromSuggestions} className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3 py-2 text-xs font-semibold text-white"><Plus size={14} /> Solicitud</button>}
               </div>
             </div>
             <ResponsiveTable columns={suggestionColumns} rows={visibleSuggestions} keyField={(item) => item.productId} emptyMessage="No hay productos que reponer." pageSize={10} itemLabel="sugerencias" />
@@ -872,7 +1304,7 @@ export default function Supply() {
                 <p className="mt-1 text-sm text-slate-500">La demanda prevista más el stock de seguridad alimenta la generación de planes.</p>
               </div>
               <div className="flex flex-wrap gap-2">
-                {canEdit && (
+                {canEdit && canViewProducts && (
                   <button
                     onClick={() => {
                       setForecastForm({ productId: products[0]?.id || 0, forecastQuantity: 0, safetyStock: 0, notes: '' });
@@ -883,7 +1315,7 @@ export default function Supply() {
                     <Plus size={14} /> Registrar
                   </button>
                 )}
-                {canEdit && (
+                {canEdit && canViewProducts && (
                   <button onClick={() => void generatePlanFromForecast()} disabled={saving || forecasts.length === 0} className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">
                     <CalendarClock size={14} /> Generar plan
                   </button>
@@ -928,7 +1360,7 @@ export default function Supply() {
                 </button>
               ))}
               <span className="ml-auto rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-500 dark:bg-slate-800 dark:text-slate-300">{visiblePayables.length} factura(s)</span>
-              {canCreate && (
+              {canCreate && canViewSuppliers && (
                 <button type="button" onClick={openInvoice} className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-500">
                   <Plus size={14} /> Nueva factura
                 </button>
@@ -942,7 +1374,7 @@ export default function Supply() {
       {!loading && tab === 'budget' && (
         <div className="grid gap-5 xl:grid-cols-[1.05fr_0.95fr]">
           <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-900">
-            <div className="border-b border-slate-100 bg-gradient-to-r from-blue-50/80 to-indigo-50/60 px-5 py-5 dark:border-slate-800 dark:from-blue-500/10 dark:to-indigo-500/5">
+            <div className="border-b border-slate-100 bg-gradient-to-r from-blue-50/80 to-blue-50/60 px-5 py-5 dark:border-slate-800 dark:from-blue-500/10 dark:to-blue-500/5">
               <div className="flex items-start gap-3">
                 <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white text-blue-600 shadow-sm dark:bg-slate-800 dark:text-blue-300">
                   <PieChart size={21} />
@@ -970,8 +1402,9 @@ export default function Supply() {
                     min={0}
                     step={100}
                     value={budgetForm.limitAmount}
+                    disabled={!canApprove}
                     onChange={(e) => setBudgetForm({ ...budgetForm, limitAmount: Number(e.target.value) })}
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100 dark:disabled:bg-slate-900"
                   />
                 </label>
                 <label className="text-sm">
@@ -981,8 +1414,9 @@ export default function Supply() {
                     min={0}
                     max={100}
                     value={budgetForm.alertPercentage}
+                    disabled={!canApprove}
                     onChange={(e) => setBudgetForm({ ...budgetForm, alertPercentage: Number(e.target.value) })}
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100 dark:disabled:bg-slate-900"
                   />
                 </label>
               </div>
@@ -994,9 +1428,10 @@ export default function Supply() {
                     <button
                       key={value}
                       type="button"
+                      disabled={!canApprove}
                       onClick={() => setBudgetForm((current) => ({ ...current, alertPercentage: value }))}
                       className={cn(
-                        'rounded-full px-3 py-1.5 text-xs font-semibold transition',
+                        'rounded-full px-3 py-1.5 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-50',
                         budgetForm.alertPercentage === value
                           ? 'bg-blue-600 text-white shadow-sm'
                           : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'
@@ -1013,13 +1448,39 @@ export default function Supply() {
                 Se mostrará una alerta cuando el importe comprometido alcance el porcentaje configurado.
               </div>
 
-              <button
-                onClick={saveBudgetForm}
-                disabled={saving}
-                className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-500 disabled:opacity-50"
-              >
-                <PieChart size={16} /> {saving ? 'Guardando...' : 'Guardar presupuesto'}
-              </button>
+              {!canApprove && (
+                <div className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50/80 p-3 text-xs leading-relaxed text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
+                  <Lock size={15} className="mt-0.5 shrink-0" />
+                  Necesitas el permiso <strong>COMPRAS:APROBAR</strong> para modificar el presupuesto.
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  onClick={saveBudgetForm}
+                  disabled={saving || !canApprove}
+                  className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <PieChart size={16} /> {saving ? 'Guardando...' : budgetInactive ? 'Reactivar presupuesto' : 'Guardar presupuesto'}
+                </button>
+                {canApprove && budget && !budgetInactive && (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDeactivateBudget(true)}
+                    disabled={saving}
+                    className="inline-flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm font-semibold text-red-700 transition hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300 dark:hover:bg-red-500/20"
+                  >
+                    <Ban size={16} /> Desactivar presupuesto
+                  </button>
+                )}
+              </div>
+
+              {budgetInactive && (
+                <div className="flex items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs leading-relaxed text-slate-600 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-300">
+                  <Info size={15} className="mt-0.5 shrink-0" />
+                  El presupuesto de este período está desactivado. Al guardarlo nuevamente se reactivará con el límite indicado.
+                </div>
+              )}
             </div>
           </section>
 
@@ -1030,7 +1491,7 @@ export default function Supply() {
                 <h2 className="mt-1 text-base font-bold capitalize text-slate-900 dark:text-white">{budgetLabel}</h2>
               </div>
               {budget && (
-                <span className={cn('rounded-full px-2.5 py-1 text-[10px] font-bold', budgetBadge)}>
+                <span className={cn('rounded-full px-2.5 py-1 text-[11px] font-bold', budgetBadge)}>
                   {budget.status}
                 </span>
               )}
@@ -1043,13 +1504,13 @@ export default function Supply() {
                 <div className="flex items-end justify-between gap-3">
                   <div>
                     <p className="text-xs text-slate-500 dark:text-slate-400">Disponible</p>
-                    <p className={cn('mt-1 text-3xl font-bold tracking-tight', budget.availableAmount < 0 ? 'text-red-600 dark:text-red-400' : 'text-slate-900 dark:text-white')}>
+                    <p className={cn('mt-1 text-3xl font-bold tabular-nums tracking-tight', budget.availableAmount < 0 ? 'text-red-600 dark:text-red-400' : 'text-slate-900 dark:text-white')}>
                       {money(budget.availableAmount)}
                     </p>
                   </div>
                   <div className="text-right">
                     <p className="text-xs text-slate-500 dark:text-slate-400">Uso</p>
-                    <p className="mt-1 text-2xl font-bold text-slate-900 dark:text-white">{budget.percentageUsed}%</p>
+                    <p className="mt-1 text-2xl font-bold tabular-nums text-slate-900 dark:text-white">{budget.percentageUsed}%</p>
                   </div>
                 </div>
 
@@ -1063,15 +1524,22 @@ export default function Supply() {
                 <div className="mt-5 grid grid-cols-2 gap-3">
                   <div className="rounded-xl border border-slate-100 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-800/40">
                     <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400">Límite</p>
-                    <p className="mt-1 text-sm font-bold text-slate-800 dark:text-slate-100">{money(budget.limitAmount)}</p>
+                    <p className="mt-1 text-sm font-bold tabular-nums text-slate-800 dark:text-slate-100">{money(budget.limitAmount)}</p>
                   </div>
                   <div className="rounded-xl border border-slate-100 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-800/40">
                     <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400">Comprometido</p>
-                    <p className="mt-1 text-sm font-bold text-slate-800 dark:text-slate-100">{money(budget.committedAmount)}</p>
+                    <p className="mt-1 text-sm font-bold tabular-nums text-slate-800 dark:text-slate-100">{money(budget.committedAmount)}</p>
                   </div>
                 </div>
 
-                {budget.status !== 'DISPONIBLE' && (
+                {budgetInactive && (
+                  <div className="mt-4 flex items-start gap-2 rounded-xl bg-slate-100 p-3 text-xs text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                    <Ban size={15} className="mt-0.5 shrink-0" />
+                    Presupuesto desactivado. No se aplica límite ni alerta para este período hasta reactivarlo.
+                  </div>
+                )}
+
+                {!budgetInactive && budget.status !== 'DISPONIBLE' && (
                   <div className={cn('mt-4 flex items-start gap-2 rounded-xl p-3 text-xs',
                     budgetTone === 'red'
                       ? 'bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-300'
@@ -1098,6 +1566,15 @@ export default function Supply() {
         </div>
       )}
 
+      {!loading && tab === 'quality' && (
+        <CalidadProveedores
+          suppliers={suppliers}
+          products={products}
+          canViewSuppliers={canViewSuppliers}
+          canViewProducts={canViewProducts}
+        />
+      )}
+
       {selectedRequest && (
         <Modal
           title={`Solicitud ${selectedRequest.code}`}
@@ -1109,7 +1586,7 @@ export default function Supply() {
         >
           <div className="space-y-4">
             <div className="flex flex-wrap items-center gap-2">
-              <span className={cn('rounded-full px-2.5 py-1 text-[10px] font-bold',
+              <span className={cn('rounded-full px-2.5 py-1 text-[11px] font-bold',
                 selectedRequest.status === 'PENDIENTE' ? 'bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300'
                   : selectedRequest.status === 'APROBADA' ? 'bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300'
                     : selectedRequest.status === 'CONVERTIDA' ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300'
@@ -1142,6 +1619,124 @@ export default function Supply() {
                   ))}
                 </div>
               )}
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {requestToEdit && (
+        <Modal
+          title={`Editar ${requestToEdit.code}`}
+          description="Ajusta las notas y las líneas mientras la solicitud siga pendiente."
+          icon={Pencil}
+          size="lg"
+          onClose={() => setRequestToEdit(null)}
+          footer={
+            <>
+              <button onClick={() => setRequestToEdit(null)} className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-800">Cancelar</button>
+              <button onClick={saveRequestEdit} disabled={saving} className="rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-500 disabled:opacity-50">Guardar cambios</button>
+            </>
+          }
+        >
+          <div className="space-y-4">
+            <AvisoFormulario>
+              Solo las solicitudes en estado pendiente pueden editarse. Las líneas se reemplazan y el cambio queda en el historial.
+            </AvisoFormulario>
+            <SeccionFormulario
+              title="Datos de la solicitud"
+              description="Referencia interna para el área que solicita."
+              icon={ClipboardList}
+              contentClassName="sm:grid-cols-1"
+            >
+              <CampoFormulario label="Notas">
+                <input
+                  value={requestEditForm.notes}
+                  onChange={(event) => setRequestEditForm({ ...requestEditForm, notes: event.target.value })}
+                  placeholder="Motivo o referencia de la solicitud..."
+                  className={estiloCampo}
+                />
+              </CampoFormulario>
+            </SeccionFormulario>
+            <SeccionFormulario
+              title="Líneas de la solicitud"
+              description="Agrega, quita o ajusta productos y cantidades."
+              icon={ClipboardList}
+              contentClassName="sm:grid-cols-1"
+            >
+              <div className="space-y-3 sm:col-span-1">
+                {requestEditForm.items.map((item, index) => {
+                  const product = productForRequestLine(item.productId);
+                  const inCatalog = products.some((option) => option.id === item.productId);
+                  return (
+                    <div key={index} className="grid gap-2 sm:grid-cols-[1fr_120px_auto]">
+                      <select
+                        aria-label={`Producto de la línea ${index + 1}`}
+                        value={item.productId}
+                        onChange={(event) => {
+                          const productId = Number(event.target.value);
+                          setRequestEditForm((current) => ({
+                            ...current,
+                            items: current.items.map((line, position) => (
+                              position === index ? { ...line, productId } : line
+                            )),
+                          }));
+                        }}
+                        className={estiloCampo}
+                      >
+                        {products.map((option) => (
+                          <option key={option.id} value={option.id}>{option.name} · {option.code}</option>
+                        ))}
+                        {!inCatalog && product && (
+                          <option value={product.id}>{product.name} · {product.code} (fuera del catálogo)</option>
+                        )}
+                      </select>
+                      <input
+                        type="number"
+                        min={1}
+                        step={1}
+                        aria-label={`Cantidad de la línea ${index + 1}`}
+                        value={item.quantity}
+                        onChange={(event) => {
+                          const quantity = Math.trunc(Number(event.target.value));
+                          setRequestEditForm((current) => ({
+                            ...current,
+                            items: current.items.map((line, position) => (
+                              position === index ? { ...line, quantity } : line
+                            )),
+                          }));
+                        }}
+                        className={estiloCampo}
+                      />
+                      <button
+                        type="button"
+                        aria-label={`Quitar línea ${index + 1}`}
+                        title="Quitar línea"
+                        disabled={requestEditForm.items.length === 1}
+                        onClick={() => setRequestEditForm((current) => ({
+                          ...current,
+                          items: current.items.filter((_, position) => position !== index),
+                        }))}
+                        className="inline-flex h-10 items-center justify-center rounded-xl border border-red-200 px-3 text-red-600 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-red-500/30 dark:text-red-300 dark:hover:bg-red-500/10"
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </SeccionFormulario>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={addRequestEditLine}
+                disabled={products.length === 0}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+              >
+                <Plus size={14} /> Agregar línea
+              </button>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {requestEditForm.items.reduce((sum, item) => sum + (Number.isFinite(item.quantity) ? item.quantity : 0), 0)} unidad(es) en {requestEditForm.items.length} línea(s)
+              </p>
             </div>
           </div>
         </Modal>
@@ -1243,6 +1838,71 @@ export default function Supply() {
         </Modal>
       )}
 
+      {payableToEdit && (
+        <Modal
+          title={`Editar ${payableToEdit.number}`}
+          description="Actualiza el comprobante mientras la cuenta siga pendiente o parcial."
+          icon={Pencil}
+          onClose={() => setPayableToEdit(null)}
+          footer={
+            <>
+              <button onClick={() => setPayableToEdit(null)} className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-800">Cancelar</button>
+              <button onClick={savePayableEdit} disabled={saving} className="rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-500 disabled:opacity-50">Guardar cambios</button>
+            </>
+          }
+        >
+          <div className="space-y-4">
+            <AvisoFormulario>
+              Se editan cuentas por pagar pendientes o parciales, incluso con pagos registrados. La orden de compra
+              asociada y los pagos no se modifican. El total no puede ser menor a lo pagado
+              {paidAmount(payableToEdit) > 0 ? ` (${money(paidAmount(payableToEdit))})` : ''}; el saldo y el estado
+              se recalculan automáticamente.
+            </AvisoFormulario>
+            <SeccionFormulario
+              title="Datos del comprobante"
+              description="Número y monto total de la factura del proveedor."
+              icon={Wallet}
+            >
+              <CampoFormulario label="Orden de compra" hint="La orden asociada no se puede cambiar.">
+                <input value={payableToEdit.purchaseOrder?.code || '—'} readOnly disabled className={cn(estiloCampo, 'disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400 dark:disabled:bg-slate-900')} />
+              </CampoFormulario>
+              <CampoFormulario label="Número de factura" required>
+                <input value={payableEditForm.number} onChange={(event) => setPayableEditForm({ ...payableEditForm, number: event.target.value })} placeholder="F001-000123" className={estiloCampo} />
+              </CampoFormulario>
+              <CampoFormulario
+                label="Total (S/)"
+                required
+                hint={paidAmount(payableToEdit) > 0
+                  ? `Debe ser mayor a cero y no menor a lo pagado (${money(paidAmount(payableToEdit))}).`
+                  : 'Debe ser mayor a cero.'}
+              >
+                <input type="number" min={0} step={0.01} value={payableEditForm.total} onChange={(event) => setPayableEditForm({ ...payableEditForm, total: Number(event.target.value) })} className={estiloCampo} />
+              </CampoFormulario>
+            </SeccionFormulario>
+            <SeccionFormulario
+              title="Fechas de la factura"
+              description="La fecha de vencimiento no puede ser anterior a la emisión."
+              icon={CalendarClock}
+              contentClassName="sm:grid-cols-2"
+            >
+              <CampoFormulario label="Emisión" required>
+                <SelectorFecha value={payableEditForm.issueDate} onChange={(value) => setPayableEditForm({ ...payableEditForm, issueDate: value })} />
+              </CampoFormulario>
+              <CampoFormulario label="Vencimiento" required>
+                <SelectorFecha value={payableEditForm.dueDate} min={payableEditForm.issueDate} onChange={(value) => setPayableEditForm({ ...payableEditForm, dueDate: value })} />
+              </CampoFormulario>
+            </SeccionFormulario>
+            <CajaResumen
+              label="Nuevo saldo pendiente"
+              value={money(payableEditForm.total - paidAmount(payableToEdit))}
+              helper={paidAmount(payableToEdit) > 0
+                ? `Total menos ${money(paidAmount(payableToEdit))} ya pagados.`
+                : 'Quedará como saldo en cuentas por pagar.'}
+            />
+          </div>
+        </Modal>
+      )}
+
       {forecastOpen && (
         <Modal
           title="Pronóstico de demanda"
@@ -1286,28 +1946,54 @@ export default function Supply() {
 
       {policyOpen && (
         <Modal
-          title="Configurar política de reposición"
-          description="Define cuándo reponer un producto y cuál es su proveedor preferido."
+          title={policyToEdit ? 'Editar política de reposición' : 'Configurar política de reposición'}
+          description={policyToEdit
+            ? `Ajusta los parámetros de ${policyToEdit.product.name} y su proveedor preferido.`
+            : 'Define cuándo reponer un producto y cuál es su proveedor preferido.'}
           icon={PackageSearch}
-          onClose={() => setPolicyOpen(false)}
+          onClose={() => {
+            setPolicyOpen(false);
+            setPolicyToEdit(null);
+          }}
           footer={
             <>
-              <button onClick={() => setPolicyOpen(false)} className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-800">Cancelar</button>
-              <button onClick={savePolicyForm} disabled={saving} className="rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-500 disabled:opacity-50">Guardar política</button>
+              <button
+                onClick={() => {
+                  setPolicyOpen(false);
+                  setPolicyToEdit(null);
+                }}
+                className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-800"
+              >
+                Cancelar
+              </button>
+              <button onClick={savePolicyForm} disabled={saving} className="rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-500 disabled:opacity-50">
+                {policyToEdit ? 'Guardar cambios' : 'Guardar política'}
+              </button>
             </>
           }
         >
           <div className="space-y-4">
             <AvisoFormulario>
-              La política se aplicará en las sugerencias de reposición del producto seleccionado.
+              {policyToEdit
+                ? 'Los cambios se aplicarán de inmediato en las sugerencias de reposición del producto.'
+                : 'La política se aplicará en las sugerencias de reposición del producto seleccionado.'}
             </AvisoFormulario>
             <SeccionFormulario
               title="Parámetros de reposición"
               description="Define el punto de reorden y el stock objetivo."
               icon={PackageSearch}
             >
-              <CampoFormulario label="Producto" required>
-                <select value={policyForm.productId} onChange={(e) => setPolicyForm({ ...policyForm, productId: Number(e.target.value) })} className={estiloCampo}>
+              <CampoFormulario
+                label="Producto"
+                required
+                hint={policyToEdit ? 'El producto no se puede cambiar al editar una política existente.' : undefined}
+              >
+                <select
+                  value={policyForm.productId}
+                  disabled={Boolean(policyToEdit)}
+                  onChange={(e) => changePolicyProduct(Number(e.target.value))}
+                  className={cn(estiloCampo, 'disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400 dark:disabled:bg-slate-900')}
+                >
                   {products.map((product) => <option key={product.id} value={product.id}>{product.name}</option>)}
                 </select>
               </CampoFormulario>
@@ -1369,6 +2055,79 @@ export default function Supply() {
         </Modal>
       )}
 
+      {planToEdit && (
+        <Modal
+          title={`Editar ${planToEdit.code}`}
+          description="Solo los planes en borrador pueden modificarse antes de convertirse en solicitud."
+          icon={Pencil}
+          onClose={() => setPlanToEdit(null)}
+          footer={
+            <>
+              <button onClick={() => setPlanToEdit(null)} className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-800">Cancelar</button>
+              <button onClick={savePlanEdit} disabled={saving} className="rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-500 disabled:opacity-50">Guardar cambios</button>
+            </>
+          }
+        >
+          <div className="space-y-4">
+            <AvisoFormulario>
+              Puedes ajustar el período, las notas y las cantidades sugeridas. Las líneas se conservan y el plan permanece en estado borrador.
+            </AvisoFormulario>
+            <SeccionFormulario
+              title="Datos del plan"
+              description="Período y referencia de la planificación."
+              icon={CalendarClock}
+            >
+              <CampoFormulario label="Período" required>
+                <SelectorFecha mode="month" value={planEditForm.period} onChange={(value) => setPlanEditForm({ ...planEditForm, period: value })} />
+              </CampoFormulario>
+              <CampoFormulario label="Notas" className="sm:col-span-1">
+                <input value={planEditForm.notes} onChange={(event) => setPlanEditForm({ ...planEditForm, notes: event.target.value })} placeholder="Motivo o referencia del plan..." className={estiloCampo} />
+              </CampoFormulario>
+            </SeccionFormulario>
+            <SeccionFormulario
+              title="Líneas del plan"
+              description="Ajusta la cantidad sugerida de cada producto."
+              icon={ClipboardList}
+              contentClassName="sm:grid-cols-1"
+            >
+              {planEditForm.items.map((item, index) => {
+                const product = planToEdit.items.find((line) => line.product.id === item.productId)?.product;
+                return (
+                  <CampoFormulario
+                    key={item.productId}
+                    label={product ? `${product.name} · ${product.code}` : `Producto ${item.productId}`}
+                    required
+                    hint={product ? `Stock actual: ${product.currentStock} · mínimo: ${product.minStock}` : undefined}
+                  >
+                    <input
+                      type="number"
+                      min={1}
+                      step={1}
+                      value={item.suggestedQuantity}
+                      onChange={(event) => {
+                        const suggestedQuantity = Math.trunc(Number(event.target.value));
+                        setPlanEditForm((current) => ({
+                          ...current,
+                          items: current.items.map((line, position) => (
+                            position === index ? { ...line, suggestedQuantity } : line
+                          )),
+                        }));
+                      }}
+                      className={estiloCampo}
+                    />
+                  </CampoFormulario>
+                );
+              })}
+            </SeccionFormulario>
+            <CajaResumen
+              label="Unidades del plan"
+              value={planEditForm.items.reduce((sum, item) => sum + (Number.isFinite(item.suggestedQuantity) ? item.suggestedQuantity : 0), 0)}
+              helper="El total se recalcula con las cantidades indicadas."
+            />
+          </div>
+        </Modal>
+      )}
+
       {paying && (
         <Modal
           title={`Pagar ${paying.number}`}
@@ -1384,7 +2143,7 @@ export default function Supply() {
         >
           <div className="space-y-4">
             <AvisoFormulario>
-              Saldo pendiente de la factura: <span className="font-bold">{money(paying.balance)}</span>. Puedes registrar un pago parcial.
+              Saldo pendiente de la factura: <span className="font-bold tabular-nums">{money(paying.balance)}</span>. Puedes registrar un pago parcial.
             </AvisoFormulario>
             <SeccionFormulario
               title="Datos del pago"
@@ -1417,6 +2176,52 @@ export default function Supply() {
         busy={saving}
         onCancel={() => setConfirmPayable(null)}
         onConfirm={cancelPayableConfirmed}
+      />
+
+      <ConfirmDialog
+        open={Boolean(planToDelete)}
+        title="Eliminar plan de compra"
+        message={planToDelete
+          ? `¿Eliminar el plan ${planToDelete.code} y sus ${planToDelete.items.length} línea(s)? Esta acción no se puede deshacer.`
+          : undefined}
+        confirmLabel="Eliminar plan"
+        busy={saving}
+        onCancel={() => setPlanToDelete(null)}
+        onConfirm={deletePlanConfirmed}
+      />
+
+      <ConfirmDialog
+        open={Boolean(policyToDelete)}
+        title="Eliminar política de reposición"
+        message={policyToDelete
+          ? `¿Eliminar la política de ${policyToDelete.product.name}? Dejará de aplicarse en las sugerencias de reposición y el producto volverá a la reposición básica.`
+          : undefined}
+        confirmLabel="Eliminar política"
+        busy={saving}
+        onCancel={() => setPolicyToDelete(null)}
+        onConfirm={deletePolicyConfirmed}
+      />
+
+      <ConfirmDialog
+        open={Boolean(forecastToDelete)}
+        title="Eliminar pronóstico de demanda"
+        message={forecastToDelete
+          ? `¿Eliminar el pronóstico de ${forecastToDelete.product.name} para ${forecastToDelete.period}? Esta acción no se puede deshacer.`
+          : undefined}
+        confirmLabel="Eliminar pronóstico"
+        busy={saving}
+        onCancel={() => setForecastToDelete(null)}
+        onConfirm={deleteForecastConfirmed}
+      />
+
+      <ConfirmDialog
+        open={confirmDeactivateBudget}
+        title="Desactivar presupuesto"
+        message={`¿Desactivar el presupuesto de ${period}? Podrás reactivarlo guardando nuevamente el período.`}
+        confirmLabel="Desactivar presupuesto"
+        busy={saving}
+        onCancel={() => setConfirmDeactivateBudget(false)}
+        onConfirm={deactivateBudgetConfirmed}
       />
     </div>
   );

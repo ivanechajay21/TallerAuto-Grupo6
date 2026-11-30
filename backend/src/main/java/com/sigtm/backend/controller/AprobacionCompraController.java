@@ -29,6 +29,20 @@ public class AprobacionCompraController {
         return ResponseEntity.ok(service.guardarNivelDto(n));
     }
 
+    @PutMapping("/niveles/{id}")
+    @PreAuthorize("hasAuthority('COMPRAS:APROBAR')")
+    public ResponseEntity<ComprasResponses.NivelAprobacionCompraResponse> actualizarNivel(
+            @PathVariable Long id, @Valid @RequestBody NivelAprobacionCompra n) {
+        return ResponseEntity.ok(service.actualizarNivelDto(id, n));
+    }
+
+    @PatchMapping("/niveles/{id}/estado")
+    @PreAuthorize("hasAuthority('COMPRAS:APROBAR')")
+    public ResponseEntity<ComprasResponses.NivelAprobacionCompraResponse> cambiarEstadoNivel(
+            @PathVariable Long id, @RequestParam Boolean active) {
+        return ResponseEntity.ok(service.cambiarEstadoNivelDto(id, active));
+    }
+
     @PostMapping("/orden/{orderId}/nivel/{levelId}")
     @PreAuthorize("hasAuthority('COMPRAS:APROBAR')")
     public ResponseEntity<ComprasResponses.AprobacionOrdenCompraResponse> decidir(

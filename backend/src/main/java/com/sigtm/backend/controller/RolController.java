@@ -13,11 +13,12 @@ import java.util.Set;
 /**
  * Endpoints de gestión de roles y de la asignación de permisos.
  *
- * <p>La consulta de roles y de la matriz de permisos exige
- * {@code ROLES:VER}. Las operaciones de escritura sobre roles y permisos quedan
- * reservadas al rol {@code ADMIN}: no existe un permiso del catálogo que distinga
- * a {@code ADMIN} de {@code MANAGER}, por lo que se mantiene la restricción de
- * plataforma por rol.</p>
+ * <p>Todas las operaciones se autorizan por permiso, no por rol: la consulta de
+ * roles y de la matriz de permisos exige {@code ROLES:VER}; crear roles,
+ * {@code ROLES:CREAR}; actualizarlos, {@code ROLES:EDITAR}; eliminarlos,
+ * {@code ROLES:ELIMINAR}; y reasignar permisos, {@code ROLES:ASIGNAR}. Así, un rol
+ * personalizado puede recibir solo la capacidad de lectura o de gestión que el
+ * administrador decida.</p>
  */
 @RestController
 @RequestMapping("/api/roles")
@@ -27,10 +28,10 @@ public class RolController {
     private final RolService rolService;
 
     // La consulta de roles y permisos (matriz) usa el permiso ROLES:VER.
-    // Las operaciones de escritura sobre roles/permisos quedan reservadas al rol
-    // ADMIN: no existe un permiso del catálogo que distinga a ADMIN de MANAGER
-    // (ambos reciben el catálogo completo), por lo que se mantiene la restricción
-    // de plataforma por rol para no ampliar poderes del gerente sin quererlo.
+    // Las operaciones de escritura se autorizan con el permiso específico de cada
+    // acción (ROLES:CREAR/EDITAR/ELIMINAR/ASIGNAR), de modo que ADMIN es el único
+    // rol de sistema que los recibe por defecto, pero cualquier rol personalizado
+    // puede obtenerlos si el administrador se los asigna.
     /**
      * Lista todos los roles con sus permisos.
      *
@@ -47,7 +48,7 @@ public class RolController {
     /**
      * Crea un rol nuevo.
      *
-     * <p>Exige el rol {@code ADMIN}. El nombre es obligatorio y único: si ya existe
+     * <p>Exige {@code ROLES:CREAR}. El nombre es obligatorio y único: si ya existe
      * se rechaza con 409.</p>
      *
      * @param cuerpo mapa con el nombre ({@code name}) y la descripción ({@code description}) del rol
@@ -56,7 +57,7 @@ public class RolController {
      * @throws com.sigtm.backend.exception.DuplicateResourceException si ya existe un rol con ese nombre
      */
     @PostMapping
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('ROLES:CREAR')")
     public ResponseEntity<Map<String, Object>> crearRol(@RequestBody Map<String, String> cuerpo) {
         return ResponseEntity.ok(rolService.crearRol(cuerpo.get("name"), cuerpo.get("description")));
     }
@@ -64,18 +65,19 @@ public class RolController {
     /**
      * Actualiza el nombre y la descripción de un rol.
      *
-     * <p>Exige el rol {@code ADMIN}. El nombre es obligatorio y único: si ya existe
-     * se rechaza con 409. Un identificador inexistente produce 404.</p>
+     * <p>Exige {@code ROLES:EDITAR}. El nombre es obligatorio y único: si ya existe
+     * se rechaza con 409. Un identificador inexistente produce 404. Los roles del
+     * sistema solo admiten cambios de descripción (su nombre no se puede renombrar).</p>
      *
      * @param id     identificador del rol a modificar
      * @param cuerpo mapa con el nombre ({@code name}) y la descripción ({@code description}) del rol
      * @return el rol ya actualizado (200)
      * @throws com.sigtm.backend.exception.ResourceNotFoundException  si el rol no existe
-     * @throws IllegalArgumentException   si el nombre del rol está vacío
+     * @throws IllegalArgumentException   si el nombre del rol está vacío o se intenta renombrar un rol del sistema
      * @throws com.sigtm.backend.exception.DuplicateResourceException si ya existe otro rol con ese nombre
      */
     @PutMapping("/{id}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('ROLES:EDITAR')")
     public ResponseEntity<Map<String, Object>> actualizarRol(
             @PathVariable Long id,
             @RequestBody Map<String, String> cuerpo) {
@@ -85,7 +87,7 @@ public class RolController {
     /**
      * Elimina un rol del sistema.
      *
-     * <p>Exige el rol {@code ADMIN}. No se pueden eliminar los roles propios del
+     * <p>Exige {@code ROLES:ELIMINAR}. No se pueden eliminar los roles propios del
      * sistema ni un rol que tenga usuarios asignados; un identificador inexistente
      * produce 404.</p>
      *
@@ -95,7 +97,7 @@ public class RolController {
      * @throws IllegalArgumentException  si es un rol del sistema o tiene usuarios asignados
      */
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('ROLES:ELIMINAR')")
     public ResponseEntity<Void> eliminarRol(@PathVariable Long id) {
         rolService.eliminarRol(id);
         return ResponseEntity.noContent().build();
@@ -104,7 +106,7 @@ public class RolController {
     /**
      * Reasigna el conjunto completo de permisos de un rol.
      *
-     * <p>Exige el rol {@code ADMIN}. Los códigos recibidos reemplazan por completo a
+     * <p>Exige {@code ROLES:ASIGNAR}. Los códigos recibidos reemplazan por completo a
      * los permisos actuales del rol; un identificador inexistente produce 404.</p>
      *
      * @param id      identificador del rol
@@ -113,7 +115,7 @@ public class RolController {
      * @throws com.sigtm.backend.exception.ResourceNotFoundException si el rol no existe
      */
     @PutMapping("/{id}/permisos")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('ROLES:ASIGNAR')")
     public ResponseEntity<Map<String, Object>> asignarPermisos(
             @PathVariable Long id,
             @RequestBody Set<String> codigos) {

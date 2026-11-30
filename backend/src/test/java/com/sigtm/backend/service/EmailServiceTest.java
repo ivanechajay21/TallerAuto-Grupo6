@@ -45,4 +45,20 @@ class EmailServiceTest {
         assertTrue(html.contains("&lt;Ivan &amp; Ana&gt;"));
         assertFalse(html.contains("<Ivan & Ana>"));
     }
+
+    @Test
+    @DisplayName("la plantilla de verificación enlaza al frontend con el token")
+    void plantillaVerificacion() {
+        EmailService service = new EmailService(configuracionRepository);
+        ReflectionTestUtils.setField(service, "baseUrl", "http://localhost:3000");
+
+        String html = service.buildVerificationEmail("Ivan Echajay", "abc123");
+
+        assertTrue(html.contains("Ivan Echajay"));
+        assertTrue(html.contains("http://localhost:3000/verificar-cuenta?token=abc123"));
+        assertTrue(html.contains("Verificar mi cuenta"));
+        assertTrue(html.contains("24 horas"));
+        assertFalse(html.contains("{{NAME}}"));
+        assertFalse(html.contains("{{LINK}}"));
+    }
 }

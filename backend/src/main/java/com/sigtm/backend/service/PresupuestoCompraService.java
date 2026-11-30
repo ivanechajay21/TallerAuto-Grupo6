@@ -20,7 +20,8 @@ import java.util.Set;
  *
  * <p>El guardado es un upsert real por período. Solo cuentan como comprometido
  * las órdenes que representan una compra efectiva, no cotizaciones, rechazos
- * ni anulaciones.</p>
+ * ni anulaciones. La baja es lógica ({@code active = false}) para conservar el
+ * histórico y permitir reactivar el mismo período al volver a guardarlo.</p>
  */
 @Service
 @RequiredArgsConstructor
@@ -33,6 +34,16 @@ public class PresupuestoCompraService {
     private final OrdenCompraRepository orders;
     private final AuditoriaService audit;
 
+    /**
+     * Crea o actualiza (upsert) el presupuesto del período indicado.
+     *
+     * <p>Si el período ya existe se reutiliza la misma fila, de modo que editar el
+     * límite o el umbral no genera duplicados. Enviar {@code active = true} (o
+     * omitirlo) reactiva un presupuesto previamente desactivado.</p>
+     *
+     * @param data datos del presupuesto
+     * @return el presupuesto persistido
+     */
     @Transactional
     public PresupuestoCompra guardar(PresupuestoCompra data) {
         validar(data);
@@ -46,6 +57,31 @@ public class PresupuestoCompraService {
         return saved;
     }
 
+    /**
+     * Desactiva lógicamente el presupuesto de un período conservando sus datos.
+     *
+     * <p>La operación es idempotente. Al no eliminarse la fila, el período puede
+     * reactivarse volviendo a guardarlo con {@code active = true}; mientras tanto
+     * {@link #estado(String)} responde con estado {@code INACTIVO} y sin consumo
+     * disponible.</p>
+     *
+     * @param period período en formato {@code AAAA-MM}
+     * @throws ResourceNotFoundException si el período no tiene presupuesto
+     */
+    @Transactional
+    public void desactivar(String period) {
+        validarPeriodo(period);
+        PresupuestoCompra budget = budgets.findByPeriod(period)
+                .orElseThrow(() -> new ResourceNotFoundException("Presupuesto no encontrado para el período " + period));
+        if (Boolean.FALSE.equals(budget.getActive())) {
+            return;
+        }
+        budget.setActive(false);
+        PresupuestoCompra saved = budgets.save(budget);
+        audit.registrar("DELETE", "PRESUPUESTO_COMPRA", saved.getId(),
+                "Presupuesto " + saved.getPeriod() + " desactivado");
+    }
+
     @Transactional(readOnly = true)
     public EstadoPresupuestoCompraResponse estado(String period) {
         validarPeriodo(period);
@@ -57,13 +93,17 @@ public class PresupuestoCompraService {
                         && YearMonth.from(order.getIssueDate()).toString().equals(period))
                 .map(OrdenCompra::getTotal)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
+        if (Boolean.FALSE.equals(budget.getActive())) {
+            return new EstadoPresupuestoCompraResponse(period, budget.getLimitAmount(), committed,
+                    BigDecimal.ZERO, BigDecimal.ZERO, budget.getAlertPercentage(), "INACTIVO", false);
+        }
         BigDecimal percentage = committed.multiply(BigDecimal.valueOf(100))
                 .divide(budget.getLimitAmount(), 2, RoundingMode.HALF_UP);
         String status = percentage.compareTo(BigDecimal.valueOf(100)) >= 0 ? "EXCEDIDO"
                 : percentage.compareTo(BigDecimal.valueOf(budget.getAlertPercentage())) >= 0 ? "ALERTA"
                 : "DISPONIBLE";
         return new EstadoPresupuestoCompraResponse(period, budget.getLimitAmount(), committed,
-                budget.getLimitAmount().subtract(committed), percentage, budget.getAlertPercentage(), status);
+                budget.getLimitAmount().subtract(committed), percentage, budget.getAlertPercentage(), status, true);
     }
 
     private void validar(PresupuestoCompra data) {

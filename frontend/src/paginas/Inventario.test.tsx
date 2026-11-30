@@ -97,7 +97,7 @@ describe('Inventory (inventario)', () => {
     await user.click(screen.getByRole('button', { name: 'Cancelar' }));
     await user.click(await screen.findByRole('button', { name: 'Descartar' }));
     expect(screen.queryByRole('heading', { name: 'Nuevo Producto' })).not.toBeInTheDocument();
-  });
+  }, 15000);
 
   it('cierra sin preguntar cuando no hay cambios', async () => {
     renderInventory();

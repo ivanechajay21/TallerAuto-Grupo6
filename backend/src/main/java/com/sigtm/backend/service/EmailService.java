@@ -47,7 +47,27 @@ public class EmailService {
     private String baseUrl;
 
     /**
+     * Comprueba al arrancar si el SMTP está listo y deja una advertencia accionable
+     * cuando faltan las credenciales. No impide el arranque del backend.
+     */
+    @jakarta.annotation.PostConstruct
+    void comprobarConfiguracion() {
+        if (estaConfigurado()) {
+            log.info("SMTP configurado: host={} puerto={} usuario={} (Gmail requiere App Password).",
+                    defaultHost, defaultPort, mailUsername);
+        } else {
+            log.warn("SMTP sin credenciales: define MAIL_USERNAME y MAIL_PASSWORD (App Password de Gmail) "
+                    + "para enviar verificaciones y recuperaciones de contraseña. "
+                    + "Mientras tanto, el enlace se escribe en el log si REGISTRO_LOG_ENLACE=true.");
+        }
+    }
+
+    /**
      * Envía un correo con el cuerpo en formato HTML.
+     *
+     * <p>El remitente visible es siempre {@code MAIL_USERNAME}, porque Gmail rechaza
+     * los envíos cuyo {@code From} no coincide con la cuenta autenticada. El correo
+     * configurado en el taller se usa como {@code Reply-To} cuando es distinto.</p>
      *
      * <p>No propaga errores: si las credenciales no están configuradas registra un
      * aviso y retorna {@code false}; si el envío falla, registra el error y retorna
@@ -74,7 +94,11 @@ public class EmailService {
             JavaMailSenderImpl sender = construirSender(configuracion);
             MimeMessage message = sender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
-            helper.setFrom(remitente(configuracion));
+            helper.setFrom(mailUsername.trim());
+            String replyTo = correoConfigurado(configuracion);
+            if (StringUtils.hasText(replyTo) && !replyTo.equalsIgnoreCase(mailUsername.trim())) {
+                helper.setReplyTo(replyTo);
+            }
             helper.setTo(to.trim());
             helper.setSubject(subject);
             helper.setText(htmlBody, true);
@@ -199,6 +223,101 @@ public class EmailService {
     }
 
     /**
+     * Construye el correo HTML con el enlace de verificación de una cuenta
+     * autoregistrada.
+     *
+     * @param name  nombre del usuario al que se saluda
+     * @param token token de verificación que se incrusta en el enlace
+     * @return el cuerpo del mensaje listo para enviar
+     */
+    public String buildVerificationEmail(String name, String token) {
+        String link = baseUrl + "/verificar-cuenta?token=" + token;
+        String nombreSeguro = HtmlUtils.htmlEscape(
+                StringUtils.hasText(name) ? name.trim() : "usuario");
+        String enlaceSeguro = HtmlUtils.htmlEscape(link);
+
+        String plantilla = """
+                <!DOCTYPE html>
+                <html lang="es">
+                <head>
+                  <meta charset="UTF-8">
+                  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+                  <title>Verifica tu cuenta — SIGTM</title>
+                </head>
+                <body style="margin:0;padding:0;background:#f1f5f9;">
+                  <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;">
+                    Confirma tu correo para activar tu cuenta SIGTM. El enlace es válido por 24 horas.
+                  </div>
+                  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:#f1f5f9;padding:32px 12px;">
+                    <tr>
+                      <td align="center">
+                        <table role="presentation" width="600" cellspacing="0" cellpadding="0" border="0" style="width:100%;max-width:600px;background:#ffffff;border:1px solid #e2e8f0;border-radius:18px;overflow:hidden;font-family:Arial,Helvetica,sans-serif;">
+                          <tr>
+                            <td style="height:6px;background:#2563eb;font-size:0;line-height:0;">&nbsp;</td>
+                          </tr>
+                          <tr>
+                            <td style="padding:30px 36px 0;text-align:center;">
+                              <div style="display:inline-block;width:56px;height:56px;line-height:56px;border-radius:16px;background:#eff6ff;color:#2563eb;font-size:28px;font-weight:700;">&#9881;</div>
+                              <div style="margin-top:12px;color:#0f172a;font-size:24px;line-height:1.2;font-weight:700;letter-spacing:-0.5px;">SIGTM</div>
+                              <div style="margin-top:5px;color:#64748b;font-size:12px;line-height:1.5;">Sistema Integral de Gestión de Taller Mecánico</div>
+                            </td>
+                          </tr>
+                          <tr>
+                            <td style="padding:26px 36px 0;">
+                              <div style="height:1px;background:#e2e8f0;font-size:0;line-height:0;">&nbsp;</div>
+                              <p style="margin:22px 0 6px;color:#2563eb;font-size:11px;line-height:1.4;font-weight:700;letter-spacing:1.4px;">ACTIVACIÓN DE CUENTA</p>
+                              <h1 style="margin:0;color:#0f172a;font-size:22px;line-height:1.3;font-weight:700;">Verifica tu cuenta</h1>
+                              <p style="margin:18px 0 0;color:#334155;font-size:15px;line-height:1.7;">Hola <strong style="color:#0f172a;">{{NAME}}</strong>,</p>
+                              <p style="margin:10px 0 0;color:#475569;font-size:14px;line-height:1.7;">Tu cuenta en SIGTM fue creada correctamente. Confirma que este correo es tuyo para activarla y poder iniciar sesión.</p>
+                              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin-top:20px;background:#f8fafc;border:1px solid #e2e8f0;border-left:3px solid #2563eb;border-radius:8px;">
+                                <tr>
+                                  <td style="padding:14px 16px;color:#475569;font-size:13px;line-height:1.6;">
+                                    <strong style="color:#0f172a;">Enlace seguro</strong><br>
+                                    Válido por <strong>24 horas</strong> desde la recepción de este correo.
+                                  </td>
+                                </tr>
+                              </table>
+                              <table role="presentation" cellspacing="0" cellpadding="0" border="0" align="center" style="margin:26px auto 0;">
+                                <tr>
+                                  <td align="center" bgcolor="#2563eb" style="border-radius:10px;">
+                                    <a href="{{LINK}}" target="_blank" style="display:inline-block;padding:13px 30px;color:#ffffff;text-decoration:none;font-size:15px;line-height:1.2;font-weight:700;border-radius:10px;">Verificar mi cuenta</a>
+                                  </td>
+                                </tr>
+                              </table>
+                              <p style="margin:18px 0 0;color:#94a3b8;font-size:12px;line-height:1.6;text-align:center;">Si el botón no funciona, copia este enlace en tu navegador:</p>
+                              <p style="margin:6px 0 0;color:#64748b;font-size:11px;line-height:1.5;text-align:center;word-break:break-all;">{{LINK}}</p>
+                              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:24px 0 0;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;">
+                                <tr>
+                                  <td style="padding:12px 15px;color:#92400e;font-size:12px;line-height:1.6;">
+                                    <strong>¿No creaste esta cuenta?</strong><br>
+                                    Ignora este correo. La cuenta permanecerá inactiva y no podrá iniciar sesión.
+                                  </td>
+                                </tr>
+                              </table>
+                            </td>
+                          </tr>
+                          <tr>
+                            <td style="padding:24px 36px 28px;">
+                              <div style="height:1px;background:#e2e8f0;font-size:0;line-height:0;margin-bottom:18px;">&nbsp;</div>
+                              <p style="margin:0;color:#64748b;font-size:12px;line-height:1.6;text-align:center;">
+                                <strong style="color:#334155;">SIGTM</strong> · Gestión integral de taller mecánico<br>
+                                Este mensaje se generó automáticamente. No respondas a este correo.
+                              </p>
+                            </td>
+                          </tr>
+                        </table>
+                      </td>
+                    </tr>
+                  </table>
+                </body>
+                </html>
+                """;
+        return plantilla
+                .replace("{{NAME}}", nombreSeguro)
+                .replace("{{LINK}}", enlaceSeguro);
+    }
+
+    /**
      * Construye el correo HTML que anuncia novedades de una orden de trabajo.
      *
      * <p>El asunto del mensaje se toma de los primeros 80 caracteres de {@code message},
@@ -250,11 +369,10 @@ public class EmailService {
         return sender;
     }
 
-    private String remitente(Configuracion configuracion) {
-        if (configuracion != null && StringUtils.hasText(configuracion.getCorreoRemitente())) {
-            return configuracion.getCorreoRemitente().trim();
-        }
-        return mailUsername;
+    private String correoConfigurado(Configuracion configuracion) {
+        return configuracion != null && StringUtils.hasText(configuracion.getCorreoRemitente())
+                ? configuracion.getCorreoRemitente().trim()
+                : null;
     }
 
     private String subjectOf(String message) {

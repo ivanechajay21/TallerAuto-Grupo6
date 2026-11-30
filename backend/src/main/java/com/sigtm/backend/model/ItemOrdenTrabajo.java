@@ -12,7 +12,9 @@ import java.time.LocalDateTime;
  *
  * <p>Se persiste en la tabla items_orden_trabajo y pertenece a una OrdenTrabajo. Cada ítem puede
  * referirse a un ServicioCatalogo, a un Producto del inventario o a un concepto personalizado,
- * y opcionalmente asigna un mecánico responsable con su propio estado y sus fechas de ejecución.</p>
+ * y opcionalmente asigna un mecánico responsable con su propio estado y sus fechas de ejecución.
+ * El estado del ítem sigue la máquina {@code PENDING → IN_PROGRESS → COMPLETED}, con reversión
+ * de {@code IN_PROGRESS} a {@code PENDING} para pausar el trabajo.</p>
  */
 @Entity
 @Table(name = "items_orden_trabajo")
@@ -58,7 +60,7 @@ public class ItemOrdenTrabajo extends Auditable {
     private Usuario mechanic; // Assigned mechanic for this specific task
 
     @Column(name = "estado", nullable = false, length = 30)
-    private String status; // PENDING, IN_PROGRESS, COMPLETED
+    private String status; // PENDING, IN_PROGRESS, COMPLETED (COMPLETED es terminal)
 
     @Column(name = "fecha_inicio")
     private LocalDateTime startDate;

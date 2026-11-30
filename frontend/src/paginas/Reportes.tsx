@@ -73,8 +73,8 @@ const CATEGORIAS: {
     nombre: 'Clientes',
     desc: 'Datos de los clientes registrados',
     icon: Users,
-    color: 'text-indigo-600 dark:text-indigo-400',
-    bg: 'bg-indigo-50 dark:bg-indigo-500/15',
+    color: 'text-blue-600 dark:text-blue-400',
+    bg: 'bg-blue-50 dark:bg-blue-500/15',
   },
   {
     tipo: 'VEHICULOS',
@@ -211,7 +211,7 @@ export default function Reports() {
     const styles = STATUS_STYLES[key];
     if (!styles) return null;
     return (
-      <span className={cn('inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-semibold ring-1 ring-inset', styles)}>
+      <span className={cn('inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold ring-1 ring-inset', styles)}>
         <span className="h-1.5 w-1.5 rounded-full bg-current opacity-70" />
         {value}
       </span>
@@ -289,7 +289,7 @@ export default function Reports() {
           </>
         ) : undefined}
         meta={(
-          <span className="rounded-full bg-blue-50 px-2.5 py-1 text-[10px] font-semibold text-blue-700 dark:bg-blue-500/15 dark:text-blue-300">
+          <span className="rounded-full bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-blue-700 dark:bg-blue-500/15 dark:text-blue-300">
             {CATEGORIAS.length} reportes disponibles
           </span>
         )}
@@ -331,7 +331,7 @@ export default function Reports() {
                     : 'border-slate-200 dark:border-slate-700'
                 }`}
               >
-                {isActive && <span className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-blue-500 to-indigo-500" />}
+                {isActive && <span className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-blue-500 to-blue-500" />}
                 <div className={`mb-3 inline-flex rounded-xl p-2.5 ${cat.bg} ${cat.color}`}>
                   <cat.icon size={20} />
                 </div>
@@ -340,10 +340,10 @@ export default function Reports() {
                   {isActive && <CheckCircle2 size={13} className="text-blue-600 dark:text-blue-400" />}
                 </div>
                 <span className="mt-0.5 text-xs text-slate-400 dark:text-slate-500">{cat.desc}</span>
-                <span className="mt-2 text-lg font-bold text-slate-900 dark:text-white">
+                <span className="mt-2 text-lg font-bold tabular-nums text-slate-900 dark:text-white">
                   {loading ? '…' : fmtNumber(count)}
                 </span>
-                <span className="text-[10px] font-medium uppercase tracking-wide text-slate-400 dark:text-slate-500">
+                <span className="text-[11px] font-medium uppercase tracking-wide text-slate-400 dark:text-slate-500">
                   registros
                 </span>
               </button>
@@ -363,10 +363,10 @@ export default function Reports() {
             <div>
               <h3 className="text-lg font-bold text-slate-800 dark:text-slate-100">{centro?.titulo ?? 'Cargando…'}</h3>
               <div className="mt-1 flex flex-wrap items-center gap-2">
-                <p className="text-xs text-slate-400 dark:text-slate-500">
+                <p className="text-xs tabular-nums text-slate-400 dark:text-slate-500">
                   {filas.length} de {centro?.filas.length ?? 0} registros · vista previa interactiva
                 </p>
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
                   <Wallet size={11} /> Moneda: Soles (S/)
                 </span>
               </div>
@@ -396,18 +396,22 @@ export default function Reports() {
         {loading ? (
           <div className="h-72 animate-pulse bg-slate-50 dark:bg-slate-800/50" />
         ) : !centro ? (
-          <div className="flex flex-col items-center justify-center py-16 text-center">
-            <CircleAlert size={28} className="mb-2 text-red-300 dark:text-red-500/70" />
-            <p className="text-sm font-medium text-slate-600 dark:text-slate-300">No se pudieron cargar los datos</p>
-            <p className="mt-1 text-xs text-slate-400 dark:text-slate-500">Vuelve a seleccionar el reporte o recarga la página.</p>
+          <div className="m-4 flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-slate-50/50 px-5 py-16 text-center dark:border-slate-700 dark:bg-slate-800/20">
+            <span className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-white text-red-300 shadow-sm dark:bg-slate-900 dark:text-red-500/70">
+              <CircleAlert size={24} />
+            </span>
+            <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">No se pudieron cargar los datos</p>
+            <p className="mt-1 max-w-sm text-xs leading-relaxed text-slate-400 dark:text-slate-500">Vuelve a seleccionar el reporte o recarga la página.</p>
           </div>
         ) : filas.length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-16 text-center">
-            <Inbox size={28} className="mb-2 text-slate-300 dark:text-slate-600" />
-            <p className="text-sm font-medium text-slate-600 dark:text-slate-300">
+          <div className="m-4 flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-slate-50/50 px-5 py-16 text-center dark:border-slate-700 dark:bg-slate-800/20">
+            <span className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-white text-slate-400 shadow-sm dark:bg-slate-900 dark:text-slate-500">
+              <Inbox size={24} />
+            </span>
+            <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
               {query ? 'Sin coincidencias para la búsqueda' : 'Sin datos en este reporte'}
             </p>
-            <p className="mt-1 text-xs text-slate-400 dark:text-slate-500">
+            <p className="mt-1 max-w-sm text-xs leading-relaxed text-slate-400 dark:text-slate-500">
               {query ? 'Prueba con otro término o limpia el filtro.' : 'El reporte no contiene registros por el momento.'}
             </p>
             {query && (
@@ -431,7 +435,10 @@ export default function Reports() {
                         key={i}
                         scope="col"
                         aria-sort={isSorted ? (sortDirection === 'asc' ? 'ascending' : 'descending') : 'none'}
-                        className="sticky top-0 z-10 whitespace-nowrap bg-slate-50 px-3 py-2.5 text-left text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:bg-slate-800 dark:text-slate-400"
+                        className={cn(
+                          'sticky top-0 z-10 whitespace-nowrap bg-slate-50 px-3 py-2.5 text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500 dark:bg-slate-800 dark:text-slate-400',
+                          numeric ? 'text-right' : 'text-left'
+                        )}
                       >
                         <button
                           type="button"
@@ -503,7 +510,7 @@ export default function Reports() {
                     const isStatus = /estado|situación|disponibilidad/i.test(col);
                     return (
                       <div key={col} className={cn(colIndex === 0 && 'col-span-2')}>
-                        <dt className="text-[10px] font-bold uppercase tracking-wide text-slate-400">
+                        <dt className="text-[11px] font-bold uppercase tracking-wide text-slate-400">
                           {col}
                         </dt>
                         <dd className={cn(
@@ -527,11 +534,11 @@ export default function Reports() {
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
               {centro.totales.map((t, i) => (
                 <div key={i} className="rounded-xl border border-slate-200 bg-white px-3.5 py-3 shadow-sm dark:border-slate-700 dark:bg-slate-900">
-                  <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500">
+                  <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500">
                     {t.money ? <Wallet size={11} /> : <ClipboardList size={11} />} {t.etiqueta}
                   </div>
                   <p className="mt-1 truncate text-lg font-bold tabular-nums text-slate-900 dark:text-white">{fmtTotal(t)}</p>
-                  {t.money && <p className="text-[10px] font-medium uppercase tracking-wide text-emerald-600/70 dark:text-emerald-400/70">Soles</p>}
+                  {t.money && <p className="text-[11px] font-medium uppercase tracking-wide text-emerald-600/70 dark:text-emerald-400/70">Soles</p>}
                 </div>
               ))}
             </div>

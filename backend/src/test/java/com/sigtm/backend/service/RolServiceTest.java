@@ -39,6 +39,7 @@ import static org.mockito.Mockito.when;
  * <p>Cubren las reglas de negocio de roles y permisos, con especial énfasis en la
  * salvaguarda del rol {@code ROLE_ADMIN}: aunque se le asigne un conjunto de permisos
  * vacío o sin los críticos, debe conservar siempre {@code ROLES:VER},
+ * {@code ROLES:CREAR}, {@code ROLES:EDITAR}, {@code ROLES:ELIMINAR},
  * {@code ROLES:ASIGNAR} y {@code USUARIOS:VER} para poder autorregular el acceso.</p>
  */
 @ExtendWith(MockitoExtension.class)
@@ -55,6 +56,11 @@ class RolServiceTest {
 
     @InjectMocks
     private RolService rolService;
+
+    /** Conjunto de permisos que ADMIN nunca puede perder. */
+    private static final Set<String> CRITICOS_ADMIN = Set.of(
+            "ROLES:VER", "ROLES:CREAR", "ROLES:EDITAR", "ROLES:ELIMINAR", "ROLES:ASIGNAR",
+            "USUARIOS:VER");
 
     private Permiso permiso(String code) {
         return Permiso.builder().code(code).module("M").submodule("S").action("VER").name(code).build();
@@ -78,7 +84,8 @@ class RolServiceTest {
         Rol admin = rol(1L, "ROLE_ADMIN");
         when(rolRepository.findById(1L)).thenReturn(Optional.of(admin));
         when(permisoRepository.findAll()).thenReturn(List.of(
-                permiso("ROLES:VER"), permiso("ROLES:ASIGNAR"), permiso("USUARIOS:VER"),
+                permiso("ROLES:VER"), permiso("ROLES:CREAR"), permiso("ROLES:EDITAR"),
+                permiso("ROLES:ELIMINAR"), permiso("ROLES:ASIGNAR"), permiso("USUARIOS:VER"),
                 permiso("AUDITORIA:VER")));
         when(rolRepository.save(any(Rol.class))).thenAnswer(inv -> inv.getArgument(0));
 
@@ -86,8 +93,8 @@ class RolServiceTest {
         rolService.asignarPermisos(1L, new HashSet<>(Set.of("AUDITORIA:VER")));
 
         Set<String> codigos = codigosDe(admin);
-        assertTrue(codigos.containsAll(Set.of("ROLES:VER", "ROLES:ASIGNAR", "USUARIOS:VER")),
-                "El admin debe conservar los permisos irreducibles");
+        assertTrue(codigos.containsAll(CRITICOS_ADMIN),
+                "El admin debe conservar todos los permisos irreducibles de roles y usuarios");
         assertTrue(codigos.contains("AUDITORIA:VER"));
     }
 
@@ -96,13 +103,14 @@ class RolServiceTest {
     void asignarPermisos_adminConListaVaciaConservaCriticos() {
         Rol admin = rol(1L, "ROLE_ADMIN");
         when(rolRepository.findById(1L)).thenReturn(Optional.of(admin));
-        when(permisoRepository.findAll()).thenReturn(List.of(
-                permiso("ROLES:VER"), permiso("ROLES:ASIGNAR"), permiso("USUARIOS:VER")));
+        when(permisoRepository.findAll()).thenReturn(CRITICOS_ADMIN.stream()
+                .map(this::permiso)
+                .toList());
         when(rolRepository.save(any(Rol.class))).thenAnswer(inv -> inv.getArgument(0));
 
         rolService.asignarPermisos(1L, new HashSet<>());
 
-        assertEquals(Set.of("ROLES:VER", "ROLES:ASIGNAR", "USUARIOS:VER"), codigosDe(admin));
+        assertEquals(CRITICOS_ADMIN, codigosDe(admin));
     }
 
     @Test
@@ -161,6 +169,95 @@ class RolServiceTest {
         assertFalse((Boolean) creado.get("system"));
         assertEquals(List.of(), creado.get("permissions"));
         verify(auditoriaService).registrar(eq("CREATE"), eq("ROL"), any(), anyString());
+    }
+
+    // ---------------------------------------------------------------------
+    // actualizarRol
+    // ---------------------------------------------------------------------
+
+    @Test
+    @DisplayName("actualizarRol no permite renombrar un rol del sistema (400)")
+    void actualizarRol_rolDeSistemaNoSeRenombra() {
+        Rol admin = rol(1L, "ROLE_ADMIN");
+        admin.setDescription("Administrador");
+        when(rolRepository.findById(1L)).thenReturn(Optional.of(admin));
+
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+                () -> rolService.actualizarRol(1L, "ROLE_SUPERADMIN", "Otra descripción"));
+
+        assertEquals("No se puede renombrar un rol del sistema", ex.getMessage());
+        assertEquals("ROLE_ADMIN", admin.getName());
+        verify(rolRepository, never()).save(any(Rol.class));
+    }
+
+    @Test
+    @DisplayName("actualizarRol de un rol del sistema permite cambiar solo la descripción")
+    void actualizarRol_rolDeSistemaSoloDescripcion() {
+        Rol admin = rol(1L, "ROLE_ADMIN");
+        admin.setDescription("Anterior");
+        when(rolRepository.findById(1L)).thenReturn(Optional.of(admin));
+        when(rolRepository.save(any(Rol.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        // El nombre llega con otra caja/espacios: la comparación es normalizada.
+        Map<String, Object> actualizado = rolService.actualizarRol(1L, " role_admin ", "  Nueva descripción ");
+
+        assertEquals("ROLE_ADMIN", actualizado.get("name"));
+        assertEquals("Nueva descripción", actualizado.get("description"));
+        assertTrue((Boolean) actualizado.get("system"));
+        verify(auditoriaService).registrar(eq("UPDATE"), eq("ROL"), eq(1L), anyString());
+    }
+
+    @Test
+    @DisplayName("actualizarRol con nombre null conserva el nombre y cambia solo la descripción")
+    void actualizarRol_nombreNullSoloDescripcion() {
+        Rol admin = rol(1L, "ROLE_ADMIN");
+        when(rolRepository.findById(1L)).thenReturn(Optional.of(admin));
+        when(rolRepository.save(any(Rol.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        Map<String, Object> actualizado = rolService.actualizarRol(1L, null, "Solo descripción");
+
+        assertEquals("ROLE_ADMIN", actualizado.get("name"));
+        assertEquals("Solo descripción", actualizado.get("description"));
+    }
+
+    @Test
+    @DisplayName("actualizarRol permite renombrar un rol personalizado")
+    void actualizarRol_personalizadoSeRenombra() {
+        Rol personalizado = rol(5L, "ROLE_SUPERVISOR");
+        when(rolRepository.findById(5L)).thenReturn(Optional.of(personalizado));
+        when(rolRepository.findByName("JEFE")).thenReturn(Optional.empty());
+        when(rolRepository.save(any(Rol.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        Map<String, Object> actualizado = rolService.actualizarRol(5L, " jefe ", "Jefatura");
+
+        assertEquals("JEFE", actualizado.get("name"));
+        assertEquals("Jefatura", actualizado.get("description"));
+        assertFalse((Boolean) actualizado.get("system"));
+        verify(auditoriaService).registrar(eq("UPDATE"), eq("ROL"), eq(5L), anyString());
+    }
+
+    @Test
+    @DisplayName("actualizarRol rechaza un nombre duplicado de otro rol (409)")
+    void actualizarRol_nombreDuplicado() {
+        Rol personalizado = rol(5L, "ROLE_X");
+        Rol existente = rol(6L, "ROLE_Y");
+        when(rolRepository.findById(5L)).thenReturn(Optional.of(personalizado));
+        when(rolRepository.findByName("ROLE_Y")).thenReturn(Optional.of(existente));
+
+        assertThrows(DuplicateResourceException.class,
+                () -> rolService.actualizarRol(5L, "role_y", null));
+        assertEquals("ROLE_X", personalizado.getName());
+        verify(rolRepository, never()).save(any(Rol.class));
+    }
+
+    @Test
+    @DisplayName("actualizarRol exige un nombre no vacío")
+    void actualizarRol_nombreObligatorio() {
+        when(rolRepository.findById(5L)).thenReturn(Optional.of(rol(5L, "ROLE_X")));
+
+        assertThrows(IllegalArgumentException.class,
+                () -> rolService.actualizarRol(5L, "   ", "Solo descripción"));
+        verify(rolRepository, never()).save(any(Rol.class));
     }
 
     // ---------------------------------------------------------------------

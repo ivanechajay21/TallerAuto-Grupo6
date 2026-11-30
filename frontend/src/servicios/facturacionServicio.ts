@@ -35,6 +35,19 @@ export interface Invoice {
   vehicleYear?: number;
   items?: InvoiceItem[];
   workOrder?: { id: number; orderNumber: string };
+  creditNotes?: CreditNote[];
+}
+
+export interface CreditNote {
+  id: number;
+  number: string;
+  invoiceId?: number;
+  invoiceNumber?: string;
+  reason: string;
+  amount: number;
+  issuedAt: string;
+  issuedBy?: string | null;
+  status: 'EMITIDA' | string;
 }
 
 export const getAllInvoices = async (): Promise<Invoice[]> => {
@@ -64,5 +77,15 @@ export const payInvoice = async (id: number, paymentMethod: string): Promise<Inv
 
 export const cancelInvoice = async (id: number): Promise<Invoice> => {
   const response = await api.patch(`/facturas/${id}/anular`);
+  return response.data;
+};
+
+export const issueCreditNote = async (invoiceId: number, reason: string): Promise<CreditNote> => {
+  const response = await api.post(`/facturas/${invoiceId}/nota-credito`, { reason });
+  return response.data;
+};
+
+export const getCreditNotes = async (invoiceId: number): Promise<CreditNote[]> => {
+  const response = await api.get(`/facturas/${invoiceId}/notas-credito`);
   return response.data;
 };

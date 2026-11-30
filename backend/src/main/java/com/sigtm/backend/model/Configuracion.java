@@ -2,6 +2,8 @@ package com.sigtm.backend.model;
 
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 /**
  * Parámetros generales de configuración del taller.
@@ -27,7 +29,10 @@ public class Configuracion {
     @Column(name = "taller_nombre", length = 150)
     private String tallerNombre;
 
-    @Column(name = "taller_logo", columnDefinition = "MEDIUMTEXT")
+    // Tipo de texto largo resuelto por el dialecto: MySQL lo mapea a LONGTEXT y
+    // PostgreSQL a TEXT. Evita columnDefinition específico de un motor.
+    @JdbcTypeCode(SqlTypes.LONG32VARCHAR)
+    @Column(name = "taller_logo")
     private String tallerLogo;
 
     @Column(name = "taller_ruc", length = 20)

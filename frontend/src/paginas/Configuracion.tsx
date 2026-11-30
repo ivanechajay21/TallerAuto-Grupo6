@@ -15,6 +15,9 @@ import {
   Lock,
   Info,
   Settings2,
+  Clock,
+  Server,
+  Image as ImageIcon,
 } from 'lucide-react';
 import type { FC } from 'react';
 import { useShopSettings } from '../contexto/ContextoConfiguracion';
@@ -23,7 +26,7 @@ import { useToast } from '../componentes/interfaz/Avisos';
 import Modal from '../componentes/interfaz/Modal';
 import ConfirmDialog from '../componentes/interfaz/DialogoConfirmacion';
 import EncabezadoModulo from '../componentes/interfaz/EncabezadoModulo';
-import { AvisoFormulario, CampoFormulario, SeccionFormulario, estiloCampo } from '../componentes/interfaz/Formulario';
+import { CampoFormulario, SeccionFormulario, estiloCampo } from '../componentes/interfaz/Formulario';
 import PestanasModulo from '../componentes/interfaz/PestanasModulo';
 import ResponsiveTable from '../componentes/interfaz/TablaAdaptable';
 import type { ResponsiveColumn } from '../componentes/interfaz/TablaAdaptable';
@@ -36,6 +39,7 @@ import {
   getAllServicesCatalog,
   createServiceCatalog,
   updateServiceCatalog,
+  deleteServiceCatalog,
   testEmailConfiguration,
   CATALOG_TIPOS,
 } from '../servicios/configuracionServicio';
@@ -55,22 +59,21 @@ const TABS: {
   { id: 'sistema', label: 'Sistema', description: 'Catálogos y trazabilidad', icon: Database },
 ];
 
-const inputCls = estiloCampo;
-const labelCls = 'mb-1.5 block text-sm font-semibold text-slate-700 dark:text-slate-200';
-
 const btnPrimary =
-  'inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-500 disabled:opacity-60';
+  'inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-500 focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-500/20 disabled:opacity-60';
 
 function Toggle({
   checked,
   onChange,
   disabled,
   label,
+  describedBy,
 }: {
   checked: boolean;
   onChange: (v: boolean) => void;
   disabled?: boolean;
   label?: string;
+  describedBy?: string;
 }) {
   return (
     <button
@@ -78,10 +81,11 @@ function Toggle({
       role="switch"
       aria-checked={checked}
       aria-label={label ?? 'Activar o desactivar'}
+      aria-describedby={describedBy}
       disabled={disabled}
       onClick={() => onChange(!checked)}
       className={cn(
-        'relative h-6 w-11 shrink-0 rounded-full transition-colors',
+        'relative h-6 w-11 shrink-0 rounded-full transition-colors focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-500/20',
         checked ? 'bg-blue-600' : 'bg-slate-300 dark:bg-slate-700',
         disabled && 'cursor-not-allowed opacity-60'
       )}
@@ -129,6 +133,8 @@ function ServicesManager({ readonly }: { readonly: boolean }) {
   const [modal, setModal] = useState(false);
   const [editing, setEditing] = useState<ServiceCatalog | null>(null);
   const [saving, setSaving] = useState(false);
+  const [serviceToDelete, setServiceToDelete] = useState<ServiceCatalog | null>(null);
+  const [deletingService, setDeletingService] = useState(false);
   const [form, setForm] = useState({
     code: '',
     name: '',
@@ -219,6 +225,22 @@ function ServicesManager({ readonly }: { readonly: boolean }) {
     }
   };
 
+  const confirmDeleteService = async () => {
+    if (!serviceToDelete) return;
+    setDeletingService(true);
+    try {
+      await deleteServiceCatalog(serviceToDelete.id);
+      toast.success('Servicio desactivado', serviceToDelete.name);
+      setServiceToDelete(null);
+      load();
+    } catch (err: any) {
+      toast.error('No se pudo eliminar',
+        err?.response?.data?.message || 'Inténtalo de nuevo.');
+    } finally {
+      setDeletingService(false);
+    }
+  };
+
   const serviceColumns: ResponsiveColumn<ServiceCatalog>[] = [
     {
       key: 'code',
@@ -268,7 +290,7 @@ function ServicesManager({ readonly }: { readonly: boolean }) {
       header: 'Estado',
       render: (service) => (
         <span className={cn(
-          'rounded-full px-2 py-1 text-[10px] font-bold',
+          'rounded-full px-2 py-1 text-[11px] font-bold',
           service.active
             ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400'
             : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
@@ -282,15 +304,28 @@ function ServicesManager({ readonly }: { readonly: boolean }) {
       header: '',
       className: 'text-right',
       render: (service: ServiceCatalog) => (
-        <button
-          type="button"
-          onClick={() => openEdit(service)}
-          className="rounded-lg p-2 text-slate-400 transition hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-blue-500/10 dark:hover:text-blue-400"
-          title="Editar servicio"
-          aria-label={`Editar ${service.name}`}
-        >
-          <Pencil size={15} />
-        </button>
+        <div className="flex items-center justify-end gap-1">
+          <button
+            type="button"
+            onClick={() => openEdit(service)}
+            className="rounded-lg p-2 text-slate-400 transition hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-blue-500/10 dark:hover:text-blue-400"
+            title="Editar servicio"
+            aria-label={`Editar ${service.name}`}
+          >
+            <Pencil size={15} />
+          </button>
+          {service.active && (
+            <button
+              type="button"
+              onClick={() => setServiceToDelete(service)}
+              className="rounded-lg p-2 text-slate-400 transition hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-500/10 dark:hover:text-red-400"
+              title="Desactivar servicio"
+              aria-label={`Desactivar ${service.name}`}
+            >
+              <Trash2 size={15} />
+            </button>
+          )}
+        </div>
       ),
     }] : []),
   ];
@@ -357,70 +392,100 @@ function ServicesManager({ readonly }: { readonly: boolean }) {
           }
         >
           <form id="servicio-form" onSubmit={handleSubmit} className="space-y-4">
-            <div>
-              <label className={labelCls}>Código *</label>
+            <CampoFormulario
+              label="Código"
+              required
+              hint={editing ? 'El código no se puede modificar.' : 'Referencia interna única del servicio.'}
+            >
               <input
-                className={inputCls}
+                id="servicio-codigo"
+                name="code"
+                className={estiloCampo}
                 value={form.code}
                 onChange={(e) => setForm((f) => ({ ...f, code: e.target.value }))}
                 placeholder="SRV-XXXX"
+                maxLength={20}
+                aria-required="true"
                 disabled={!!editing}
               />
-            </div>
-            <div>
-              <label className={labelCls}>Nombre *</label>
+            </CampoFormulario>
+            <CampoFormulario label="Nombre" required>
               <input
-                className={inputCls}
+                id="servicio-nombre"
+                name="name"
+                className={estiloCampo}
                 value={form.name}
                 onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
                 placeholder="Ej. Cambio de aceite"
+                maxLength={100}
+                aria-required="true"
               />
-            </div>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div>
-                <label className={labelCls}>Categoría</label>
+            </CampoFormulario>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <CampoFormulario label="Categoría">
                 <input
-                  className={inputCls}
+                  id="servicio-categoria"
+                  name="category"
+                  className={estiloCampo}
                   value={form.category}
                   onChange={(e) => setForm((f) => ({ ...f, category: e.target.value }))}
                   placeholder="Mantenimiento"
+                  maxLength={60}
                 />
-              </div>
-              <div>
-                <label className={labelCls}>Tarifa sugerida (S/)</label>
+              </CampoFormulario>
+              <CampoFormulario label="Tarifa sugerida (S/)">
                 <input
+                  id="servicio-tarifa"
+                  name="defaultPrice"
                   type="number"
                   min="0"
                   step="0.01"
-                  className={inputCls}
+                  inputMode="decimal"
+                  className={estiloCampo}
                   value={form.defaultPrice}
                   onChange={(e) => setForm((f) => ({ ...f, defaultPrice: e.target.value }))}
                   placeholder="0.00"
                 />
-              </div>
-              <div>
-                <label className={labelCls}>Duración estimada (min)</label>
+              </CampoFormulario>
+              <CampoFormulario label="Duración estimada (min)">
                 <input
+                  id="servicio-duracion"
+                  name="estimatedDurationMinutes"
                   type="number"
                   min="0"
-                  className={inputCls}
+                  inputMode="numeric"
+                  className={estiloCampo}
                   value={form.estimatedDurationMinutes}
                   onChange={(e) => setForm((f) => ({ ...f, estimatedDurationMinutes: e.target.value }))}
                   placeholder="60"
                 />
-              </div>
-              <label className="flex items-center gap-2 pb-1 text-sm text-slate-600 dark:text-slate-300">
+              </CampoFormulario>
+              <div className="flex items-center gap-3 self-end rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 dark:border-slate-700 dark:bg-slate-800/40">
                 <Toggle
                   checked={form.active}
                   onChange={(v) => setForm((f) => ({ ...f, active: v }))}
                   label="Servicio activo"
                 />
-                Servicio activo
-              </label>
+                <span className="text-sm font-medium text-slate-700 dark:text-slate-200">
+                  Servicio activo
+                </span>
+              </div>
             </div>
           </form>
         </Modal>
       )}
+
+      <ConfirmDialog
+        open={Boolean(serviceToDelete)}
+        title="Desactivar servicio"
+        message={serviceToDelete
+          ? `¿Desactivar "${serviceToDelete.name}"? Las órdenes históricas conservarán la referencia y el servicio dejará de ofrecerse.`
+          : undefined}
+        confirmLabel="Desactivar"
+        busy={deletingService}
+        onCancel={() => setServiceToDelete(null)}
+        onConfirm={confirmDeleteService}
+      />
     </div>
   );
 }
@@ -560,12 +625,16 @@ function CatalogManager({ tipo, label, readonly }: { tipo: CatalogTipo; label: s
                 className={cn(estiloCampo, 'w-32 py-1.5')}
                 value={editForm.code}
                 onChange={(e) => setEditForm((f) => ({ ...f, code: e.target.value.toUpperCase() }))}
+                aria-label="Código"
+                maxLength={30}
               />
             )}
             <input
               className={cn(estiloCampo, 'w-52 py-1.5')}
               value={editForm.name}
               onChange={(e) => setEditForm((f) => ({ ...f, name: e.target.value }))}
+              aria-label="Nombre"
+              maxLength={100}
             />
             <button
               type="button"
@@ -660,30 +729,38 @@ function CatalogManager({ tipo, label, readonly }: { tipo: CatalogTipo; label: s
       </div>
 
       {adding && !readonly && (
-        <div className="mb-4 flex flex-wrap items-end gap-3 rounded-2xl border border-blue-200 bg-blue-50/50 p-4 dark:border-blue-500/30 dark:bg-blue-500/5">
+        <div
+          className={cn(
+            'mb-4 grid gap-3 rounded-2xl border border-blue-200 bg-blue-50/50 p-4 dark:border-blue-500/30 dark:bg-blue-500/5',
+            showCode
+              ? 'sm:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto] sm:items-end'
+              : 'sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end'
+          )}
+        >
           {showCode && (
-            <div className="min-w-[10rem] flex-1">
-              <label className={labelCls}>Código (interno)</label>
+            <CampoFormulario label="Código (interno)">
               <input
-                className={inputCls}
+                className={estiloCampo}
                 value={newItem.code}
                 onChange={(e) => setNewItem((n) => ({ ...n, code: e.target.value.toUpperCase() }))}
                 placeholder={tipo === 'ESTADO' ? 'RECIBIDO' : 'NORMAL'}
+                maxLength={30}
               />
-            </div>
+            </CampoFormulario>
           )}
-          <div className="min-w-[12rem] flex-1">
-            <label className={labelCls}>Nombre *</label>
+          <CampoFormulario label="Nombre" required>
             <input
-              className={inputCls}
+              className={estiloCampo}
               value={newItem.name}
               onChange={(e) => setNewItem((n) => ({ ...n, name: e.target.value }))}
               placeholder="Ingresa un nombre"
+              maxLength={100}
+              aria-required="true"
               autoFocus
             />
-          </div>
-          <button onClick={handleAdd} disabled={saving} className={btnPrimary}>
-            {saving ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />} Guardar
+          </CampoFormulario>
+          <button onClick={handleAdd} disabled={saving} className={cn(btnPrimary, 'w-full sm:w-auto')}>
+            {saving ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <Check size={16} aria-hidden="true" />} Guardar
           </button>
         </div>
       )}
@@ -804,18 +881,11 @@ export default function Configuracion() {
         description="Personaliza la identidad del taller, el correo saliente y las reglas del sistema."
         icon={Settings2}
         meta={(
-          <span className="rounded-full bg-blue-50 px-2.5 py-1 text-[10px] font-semibold text-blue-700 dark:bg-blue-500/15 dark:text-blue-300">
+          <span className="rounded-full bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-blue-700 dark:bg-blue-500/15 dark:text-blue-300">
             {TABS.length} secciones configurables
           </span>
         )}
       />
-
-      {canView && (
-        <AvisoFormulario>
-          Solo quienes tengan el permiso <strong>CONFIGURACIÓN:VER</strong> pueden ingresar. Asígnalo por rol en{' '}
-          <strong>Roles y permisos</strong>.
-        </AvisoFormulario>
-      )}
 
       {!canView ? (
         <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center dark:border-slate-700 dark:bg-slate-900">
@@ -960,131 +1030,180 @@ function TallerTab({ settings, canEdit }: { settings: Settings | null; canEdit: 
   };
 
   const Ratio = ({ children }: { children: React.ReactNode }) => (
-    <span className="text-[10px] text-amber-600/70">⚠ {children}</span>
+    <span className="text-[11px] text-amber-600/70">⚠ {children}</span>
   );
 
   return (
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-2 dark:border-slate-700 dark:bg-slate-900">
+      <div className="space-y-6 lg:col-span-2">
         <SeccionFormulario
-          title="Datos del taller"
-          description="Aparecerán en la marca del sistema y en los documentos generados."
+          title="Identidad del taller"
+          description="Nombre comercial y RUC que aparecen en la marca y en los documentos generados."
           icon={Building2}
-          className="border-0 bg-transparent p-0"
+          className="bg-white p-6 shadow-sm dark:bg-slate-900"
         >
           <CampoFormulario label="Nombre del taller" required>
             <input
+              id="config-taller-nombre"
+              name="tallerNombre"
               className={estiloCampo}
               value={form.tallerNombre}
               onChange={(e) => setForm((f) => ({ ...f, tallerNombre: e.target.value }))}
               placeholder="Taller Mecánico"
+              autoComplete="organization"
+              maxLength={150}
+              aria-required="true"
               disabled={!canEdit}
             />
           </CampoFormulario>
-          <CampoFormulario label="RUC">
+          <CampoFormulario label="RUC" hint="11 dígitos, sin espacios.">
             <input
+              id="config-taller-ruc"
+              name="tallerRuc"
               className={estiloCampo}
               value={form.tallerRuc}
               onChange={(e) => setForm((f) => ({ ...f, tallerRuc: e.target.value }))}
               placeholder="20123456789"
+              inputMode="numeric"
+              autoComplete="off"
+              maxLength={11}
               disabled={!canEdit}
             />
           </CampoFormulario>
+        </SeccionFormulario>
+
+        <SeccionFormulario
+          title="Contacto"
+          description="Datos que verán tus clientes en comprobantes y comunicaciones."
+          icon={Mail}
+          className="bg-white p-6 shadow-sm dark:bg-slate-900"
+        >
           <CampoFormulario label="Dirección" className="sm:col-span-2">
             <input
+              id="config-taller-direccion"
+              name="tallerDireccion"
               className={estiloCampo}
               value={form.tallerDireccion}
               onChange={(e) => setForm((f) => ({ ...f, tallerDireccion: e.target.value }))}
               placeholder="Av. Principal 123, Lima"
+              autoComplete="street-address"
+              maxLength={200}
               disabled={!canEdit}
             />
           </CampoFormulario>
-          <CampoFormulario label="Teléfono">
+          <CampoFormulario label="Teléfono" hint="Incluye el código de área.">
             <input
+              id="config-taller-telefono"
+              name="tallerTelefono"
+              type="tel"
               className={estiloCampo}
               value={form.tallerTelefono}
               onChange={(e) => setForm((f) => ({ ...f, tallerTelefono: e.target.value }))}
               placeholder="(01) 555-1234"
+              autoComplete="tel"
+              maxLength={30}
               disabled={!canEdit}
             />
           </CampoFormulario>
           <CampoFormulario label="Correo de contacto">
             <input
+              id="config-taller-correo"
+              name="tallerCorreo"
               type="email"
               className={estiloCampo}
               value={form.tallerCorreo}
               onChange={(e) => setForm((f) => ({ ...f, tallerCorreo: e.target.value }))}
               placeholder="taller@correo.com"
+              autoComplete="email"
+              maxLength={150}
               disabled={!canEdit}
             />
           </CampoFormulario>
-          <CampoFormulario label="Horario de atención" className="sm:col-span-2">
+        </SeccionFormulario>
+
+        <SeccionFormulario
+          title="Operación"
+          description="Horario de atención que se muestra a los clientes."
+          icon={Clock}
+          className="bg-white p-6 shadow-sm dark:bg-slate-900"
+          contentClassName="sm:grid-cols-1"
+        >
+          <CampoFormulario label="Horario de atención">
             <input
+              id="config-taller-horario"
+              name="tallerHorario"
               className={estiloCampo}
               value={form.tallerHorario}
               onChange={(e) => setForm((f) => ({ ...f, tallerHorario: e.target.value }))}
               placeholder="Lun–Sáb 8:00 am – 7:00 pm"
+              maxLength={120}
               disabled={!canEdit}
             />
           </CampoFormulario>
         </SeccionFormulario>
 
         {canEdit && (
-          <div className="mt-6 flex justify-end">
+          <div className="flex justify-end">
             <button onClick={handleSave} disabled={saving} className={btnPrimary}>
-              {saving && <Loader2 size={16} className="animate-spin" />}
+              {saving && <Loader2 size={16} className="animate-spin" aria-hidden="true" />}
               Guardar cambios
             </button>
           </div>
         )}
       </div>
 
-      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-700 dark:bg-slate-900">
-        <h3 className="mb-1 text-lg font-bold text-slate-800 dark:text-slate-100">Logo del taller</h3>
-        <p className="mb-5 text-sm text-slate-400">Cuadrado o circular; se redimensiona automáticamente.</p>
-        <div className="logo-preview mb-4 flex items-center justify-center rounded-2xl border-2 border-dashed border-slate-200 py-10 dark:border-slate-700">
-          {form.tallerLogo ? (
-            <img
-              src={form.tallerLogo}
-              alt="Logo"
-              className="h-28 w-28 rounded-2xl object-contain p-1 shadow-sm ring-4 ring-white dark:ring-slate-800"
-            />
-          ) : (
-            <div className="flex h-28 w-28 items-center justify-center rounded-2xl bg-slate-200 text-slate-400 dark:bg-slate-700">
-              <Building2 size={40} />
-            </div>
-          )}
-        </div>
-        {canEdit && (
-          <>
-            <input
-              ref={fileRef}
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={(e) => handleLogoFile(e.target.files?.[0])}
-            />
-            <div className="flex gap-2">
-              <button
-                onClick={() => fileRef.current?.click()}
-                className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
-              >
-                <Upload size={16} /> Subir logo
-              </button>
-              {form.tallerLogo && (
+      <div className="space-y-6">
+        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-700 dark:bg-slate-900">
+          <div className="mb-1 flex items-center gap-2">
+            <ImageIcon size={18} className="text-blue-600 dark:text-blue-400" aria-hidden="true" />
+            <h3 className="text-lg font-bold text-slate-800 dark:text-slate-100">Logo del taller</h3>
+          </div>
+          <p className="mb-5 text-sm text-slate-400">Cuadrado o circular; se redimensiona automáticamente.</p>
+          <div className="logo-preview mb-4 flex items-center justify-center rounded-2xl border-2 border-dashed border-slate-200 py-10 dark:border-slate-700">
+            {form.tallerLogo ? (
+              <img
+                src={form.tallerLogo}
+                alt="Logo del taller"
+                className="h-28 w-28 rounded-2xl object-contain p-1 shadow-sm ring-4 ring-white dark:ring-slate-800"
+              />
+            ) : (
+              <div className="flex h-28 w-28 items-center justify-center rounded-2xl bg-slate-200 text-slate-400 dark:bg-slate-700">
+                <Building2 size={40} aria-hidden="true" />
+              </div>
+            )}
+          </div>
+          {canEdit && (
+            <>
+              <input
+                ref={fileRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                aria-label="Seleccionar archivo de logo"
+                onChange={(e) => handleLogoFile(e.target.files?.[0])}
+              />
+              <div className="flex gap-2">
                 <button
-                  onClick={() => setForm((f) => ({ ...f, tallerLogo: '' }))}
-                  className="rounded-xl border border-red-200 px-4 py-2.5 text-sm font-medium text-red-500 transition hover:bg-red-50 dark:border-red-500/30 dark:hover:bg-red-500/10"
+                  onClick={() => fileRef.current?.click()}
+                  className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
                 >
-                  Quitar
+                  <Upload size={16} aria-hidden="true" /> Subir logo
                 </button>
-              )}
-            </div>
-          </>
-        )}
-        <p className="mt-4 rounded-xl bg-amber-50 p-3 text-xs text-amber-700 dark:bg-amber-500/10 dark:text-amber-400">
-          <Ratio>Formato PNG o JPG · máx. 2 MB.</Ratio>
-        </p>
+                {form.tallerLogo && (
+                  <button
+                    onClick={() => setForm((f) => ({ ...f, tallerLogo: '' }))}
+                    className="rounded-xl border border-red-200 px-4 py-2.5 text-sm font-medium text-red-500 transition hover:bg-red-50 dark:border-red-500/30 dark:hover:bg-red-500/10"
+                  >
+                    Quitar
+                  </button>
+                )}
+              </div>
+            </>
+          )}
+          <p className="mt-4 rounded-xl bg-amber-50 p-3 text-xs text-amber-700 dark:bg-amber-500/10 dark:text-amber-400">
+            <Ratio>Formato PNG o JPG · máx. 2 MB.</Ratio>
+          </p>
+        </div>
       </div>
     </div>
   );
@@ -1174,15 +1293,22 @@ function CorreoTab({ settings, canEdit }: { settings: Settings | null; canEdit: 
 
   return (
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-2 dark:border-slate-700 dark:bg-slate-900">
+      <div className="space-y-6 lg:col-span-2">
         <SeccionFormulario
-          title="Correo saliente"
-          description="Proveedor de correo y datos del remitente para las notificaciones del sistema."
+          title="Cuenta de envío"
+          description="Proveedor y remitente que verán los clientes en los correos automáticos."
           icon={Mail}
-          className="border-0 bg-transparent p-0"
+          className="bg-white p-6 shadow-sm dark:bg-slate-900"
         >
-          <CampoFormulario label="Proveedor" className="sm:col-span-2">
-            <div className="grid grid-cols-2 gap-3">
+          <div className="sm:col-span-2">
+            <span className="mb-1.5 block text-sm font-semibold text-slate-700 dark:text-slate-200">
+              Proveedor
+            </span>
+            <div
+              role="group"
+              aria-label="Proveedor de correo"
+              className="grid grid-cols-1 gap-3 sm:grid-cols-2"
+            >
               {[
                 { id: 'GMAIL', label: 'Gmail', hint: 'smtp.gmail.com:587' },
                 { id: 'SMTP', label: 'SMTP propio', hint: 'tu servidor SMTP' },
@@ -1191,9 +1317,10 @@ function CorreoTab({ settings, canEdit }: { settings: Settings | null; canEdit: 
                   key={opt.id}
                   type="button"
                   disabled={!canEdit}
+                  aria-pressed={form.correoTipo === opt.id}
                   onClick={() => setForm((f) => ({ ...f, correoTipo: opt.id }))}
                   className={cn(
-                    'rounded-xl border-2 p-4 text-left transition',
+                    'rounded-xl border-2 p-4 text-left transition focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-500/20',
                     form.correoTipo === opt.id
                       ? 'border-blue-600 bg-blue-50/60 dark:bg-blue-500/10'
                       : 'border-slate-200 hover:border-slate-300 dark:border-slate-700',
@@ -1205,29 +1332,51 @@ function CorreoTab({ settings, canEdit }: { settings: Settings | null; canEdit: 
                 </button>
               ))}
             </div>
-          </CampoFormulario>
-          <CampoFormulario label="Correo del remitente" required>
+          </div>
+          <CampoFormulario label="Correo del remitente" required className="sm:col-span-2">
             <input
+              id="config-correo-remitente"
+              name="correoRemitente"
               type="email"
               className={estiloCampo}
               value={form.correoRemitente}
               onChange={(e) => setForm((f) => ({ ...f, correoRemitente: e.target.value }))}
               placeholder="notificaciones@tutaller.com"
+              autoComplete="email"
+              maxLength={150}
+              aria-required="true"
               disabled={!canEdit}
             />
           </CampoFormulario>
-          <CampoFormulario label="Servidor SMTP">
+        </SeccionFormulario>
+
+        <SeccionFormulario
+          title="Servidor SMTP"
+          description="Se usa con proveedores propios. Gmail se configura automáticamente."
+          icon={Server}
+          className="bg-white p-6 shadow-sm dark:bg-slate-900"
+        >
+          <CampoFormulario label="Servidor SMTP" className="sm:col-span-2">
             <input
+              id="config-smtp-host"
+              name="smtpHost"
               className={estiloCampo}
               value={form.smtpHost}
               onChange={(e) => setForm((f) => ({ ...f, smtpHost: e.target.value }))}
               placeholder={form.correoTipo === 'GMAIL' ? 'smtp.gmail.com' : 'smtp.tucorreo.com'}
+              autoComplete="off"
+              maxLength={120}
               disabled={!canEdit || form.correoTipo === 'GMAIL'}
             />
           </CampoFormulario>
-          <CampoFormulario label="Puerto">
+          <CampoFormulario label="Puerto" hint="Entre 1 y 65535.">
             <input
+              id="config-smtp-puerto"
+              name="smtpPuerto"
               type="number"
+              min="1"
+              max="65535"
+              inputMode="numeric"
               className={estiloCampo}
               value={form.smtpPuerto}
               onChange={(e) => setForm((f) => ({ ...f, smtpPuerto: e.target.value }))}
@@ -1237,6 +1386,8 @@ function CorreoTab({ settings, canEdit }: { settings: Settings | null; canEdit: 
           </CampoFormulario>
           <CampoFormulario label="Seguridad">
             <select
+              id="config-smtp-seguridad"
+              name="smtpSeguridad"
               className={estiloCampo}
               value={form.smtpSeguridad}
               onChange={(e) => setForm((f) => ({ ...f, smtpSeguridad: e.target.value }))}
@@ -1250,17 +1401,17 @@ function CorreoTab({ settings, canEdit }: { settings: Settings | null; canEdit: 
         </SeccionFormulario>
 
         {canEdit && (
-          <div className="mt-6 flex flex-wrap justify-end gap-2">
+          <div className="flex flex-wrap justify-end gap-3">
             <button
               onClick={handleTest}
               disabled={testing}
-              className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-50 disabled:opacity-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-800"
+              className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-50 focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-500/20 disabled:opacity-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-800"
             >
-              {testing && <Loader2 size={16} className="animate-spin" />}
+              {testing && <Loader2 size={16} className="animate-spin" aria-hidden="true" />}
               Probar envío
             </button>
             <button onClick={handleSave} disabled={saving} className={btnPrimary}>
-              {saving && <Loader2 size={16} className="animate-spin" />}
+              {saving && <Loader2 size={16} className="animate-spin" aria-hidden="true" />}
               Guardar cambios
             </button>
           </div>
@@ -1330,22 +1481,30 @@ function NotificacionesTab({ settings, canEdit }: { settings: Settings | null; c
 
   return (
     <div className="mx-auto max-w-2xl rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-700 dark:bg-slate-900">
-      <h3 className="mb-1 text-lg font-bold text-slate-800 dark:text-slate-100">Notificaciones</h3>
-      <p className="mb-5 text-sm text-slate-400">
+      <h3 id="notif-titulo" className="mb-1 text-lg font-bold text-slate-800 dark:text-slate-100">
+        Notificaciones
+      </h3>
+      <p id="notif-descripcion" className="mb-5 text-sm text-slate-400">
         Activa o desactiva cada tipo de notificación del sistema.
       </p>
-      <div className="divide-y divide-slate-100 dark:divide-slate-800">
+      <div
+        role="group"
+        aria-labelledby="notif-titulo"
+        aria-describedby="notif-descripcion"
+        className="divide-y divide-slate-100 dark:divide-slate-800"
+      >
         {rows.map((row) => (
-          <div key={row.key} className="flex items-center justify-between gap-4 py-4">
-            <div>
+          <div key={row.key} className="flex items-start justify-between gap-4 py-4">
+            <div className="min-w-0">
               <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">{row.title}</p>
-              <p className="text-xs text-slate-400">{row.desc}</p>
+              <p id={`notif-${row.key}-desc`} className="text-xs text-slate-400">{row.desc}</p>
             </div>
             <Toggle
               checked={flags[row.key]}
               disabled={!canEdit}
               onChange={(v) => setFlags((f) => ({ ...f, [row.key]: v }))}
               label={row.title}
+              describedBy={`notif-${row.key}-desc`}
             />
           </div>
         ))}

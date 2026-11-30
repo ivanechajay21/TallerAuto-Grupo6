@@ -27,7 +27,9 @@ export interface WorkOrder {
   priority: string;
   status: string;
   visualDamages?: string;
+  appointmentId?: number;
   items?: WorkOrderItem[];
+  mechanic?: { id: number; name: string; lastName: string };
   totalAmount?: number;
 }
 
@@ -52,7 +54,15 @@ export interface WorkOrderItem {
   endDate?: string;
   observations?: string;
   mechanic?: { id: number; name: string; lastName: string };
-  workOrder?: { id: number; orderNumber: string };
+  workOrder?: {
+    id: number;
+    orderNumber: string;
+    priority?: string;
+    status?: string;
+    appointmentId?: number | null;
+    vehicle?: { plate: string; brand?: string; model?: string };
+    customer?: { firstName: string; lastName: string };
+  };
   serviceCatalog?: { id: number; code?: string; name: string };
   product?: { id: number; code?: string; name: string };
 }
@@ -132,6 +142,15 @@ export const getWorkOrdersByStatus = async (status: string): Promise<WorkOrder[]
 
 export const updateWorkOrderStatus = async (id: number, status: string) => {
   const response = await api.patch(`/ordenes-trabajo/${id}/estado`, null, { params: { status } });
+  return response.data;
+};
+
+/**
+ * Anula una orden de trabajo y devuelve sus repuestos al inventario.
+ * No aplica a órdenes finalizadas, entregadas, ya anuladas o con factura emitida.
+ */
+export const annulWorkOrder = async (id: number): Promise<WorkOrder> => {
+  const response = await api.patch(`/ordenes-trabajo/${id}/anular`);
   return response.data;
 };
 

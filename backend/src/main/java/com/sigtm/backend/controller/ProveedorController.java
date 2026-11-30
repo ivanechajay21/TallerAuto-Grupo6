@@ -47,4 +47,11 @@ public class ProveedorController {
         proveedorService.desactivar(id);
         return ResponseEntity.noContent().build();
     }
+
+    @PatchMapping("/{id}/reactivar")
+    @PreAuthorize("hasAuthority('PROVEEDORES:EDITAR')")
+    public ResponseEntity<Void> reactivar(@PathVariable Long id) {
+        proveedorService.reactivar(id);
+        return ResponseEntity.noContent().build();
+    }
 }

@@ -52,4 +52,18 @@ public class ReposicionController {
     public ResponseEntity<ComprasResponses.SolicitudCompraResponse> crear(@Valid @RequestBody CrearSolicitudCompraRequest r) {
         return ResponseEntity.ok(service.crearDto(r));
     }
+
+    /**
+     * Actualiza las notas y líneas de una solicitud de compra pendiente.
+     *
+     * @param id identificador de la solicitud
+     * @param r  nuevos datos de la solicitud
+     * @return la solicitud actualizada
+     */
+    @PutMapping("/solicitudes/{id}")
+    @PreAuthorize("hasAuthority('COMPRAS:EDITAR')")
+    public ResponseEntity<ComprasResponses.SolicitudCompraResponse> actualizar(@PathVariable Long id,
+            @Valid @RequestBody CrearSolicitudCompraRequest r) {
+        return ResponseEntity.ok(service.actualizarSolicitudDto(id, r));
+    }
 }

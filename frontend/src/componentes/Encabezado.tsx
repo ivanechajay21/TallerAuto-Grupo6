@@ -269,7 +269,7 @@ export default function Header({ onToggleSidebar }: HeaderProps) {
             >
               <Bell size={20} />
               {unread > 0 && (
-                <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white ring-2 ring-white dark:ring-slate-900">
+                <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[11px] font-bold text-white ring-2 ring-white dark:ring-slate-900">
                   {unread > 9 ? '9+' : unread}
                 </span>
               )}
@@ -313,7 +313,7 @@ export default function Header({ onToggleSidebar }: HeaderProps) {
                     >
                       {tab.label}
                       {typeof tab.badge === 'number' && tab.badge > 0 && (
-                        <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white">
+                        <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[11px] font-bold text-white">
                           {tab.badge > 9 ? '9+' : tab.badge}
                         </span>
                       )}
@@ -335,7 +335,7 @@ export default function Header({ onToggleSidebar }: HeaderProps) {
                   ) : (
                     visibleNotifications.map(([module, items]) => (
                       <div key={module}>
-                        <p className="bg-slate-50 px-4 py-1.5 text-[10px] font-semibold uppercase tracking-widest text-slate-400 dark:bg-slate-800/60 dark:text-slate-500">
+                        <p className="bg-slate-50 px-4 py-1.5 text-[11px] font-semibold uppercase tracking-widest text-slate-400 dark:bg-slate-800/60 dark:text-slate-500">
                           {MODULE_LABELS[module] ?? module}
                         </p>
                         {items.map((n) => {
@@ -410,7 +410,7 @@ export default function Header({ onToggleSidebar }: HeaderProps) {
                 {user?.avatarUrl ? (
                   <img src={user.avatarUrl} alt="Perfil" className="h-9 w-9 rounded-full object-cover ring-2 ring-slate-100 dark:ring-slate-700" />
                 ) : (
-                  <span className="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-blue-500 to-indigo-600 text-sm font-bold text-white shadow-sm">
+                  <span className="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-blue-500 to-blue-600 text-sm font-bold text-white shadow-sm">
                     {user?.name?.charAt(0) || '?'}
                     {user?.lastName?.charAt(0) || ''}
                   </span>
@@ -433,7 +433,7 @@ export default function Header({ onToggleSidebar }: HeaderProps) {
 
             {profileOpen && (
               <div className="absolute right-0 top-12 z-40 w-80 max-w-[calc(100vw-2rem)] animate-slide-in-right overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900">
-                <div className="relative overflow-hidden bg-gradient-to-br from-blue-600 via-indigo-600 to-violet-600 px-5 pb-5 pt-5 text-white">
+                <div className="relative overflow-hidden bg-gradient-to-br from-blue-600 via-blue-500 to-blue-400 px-5 pb-5 pt-5 text-white">
                   <span className="pointer-events-none absolute -right-6 -top-8 h-28 w-28 rounded-full bg-white/10" />
                   <span className="pointer-events-none absolute -bottom-12 right-12 h-24 w-24 rounded-full bg-white/5" />
                   <div className="relative flex items-start gap-3">
@@ -446,7 +446,7 @@ export default function Header({ onToggleSidebar }: HeaderProps) {
                           {user?.lastName?.charAt(0) || ''}
                         </div>
                       )}
-                      <span className="absolute -bottom-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full border-2 border-indigo-600 bg-emerald-400">
+                      <span className="absolute -bottom-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full border-2 border-blue-600 bg-emerald-400">
                         <span className="h-1.5 w-1.5 rounded-full bg-emerald-900" />
                       </span>
                     </div>
@@ -455,7 +455,7 @@ export default function Header({ onToggleSidebar }: HeaderProps) {
                         {user?.name} {user?.lastName}
                       </p>
                       <p className="truncate text-xs text-blue-100">@{user?.username}</p>
-                      <span className="mt-2 inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-1 text-[10px] font-semibold backdrop-blur">
+                      <span className="mt-2 inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-semibold backdrop-blur">
                         <ShieldCheck size={11} /> {roleLabel(user?.roleName)}
                       </span>
                     </div>
@@ -487,7 +487,7 @@ export default function Header({ onToggleSidebar }: HeaderProps) {
                       </span>
                       <span className="min-w-0 flex-1">
                         <span className="block text-sm font-semibold text-slate-700 dark:text-slate-200">Configuración</span>
-                        <span className="block text-[10px] text-slate-400 dark:text-slate-500">Preferencias del taller</span>
+                        <span className="block text-[11px] text-slate-400 dark:text-slate-500">Preferencias del taller</span>
                       </span>
                       <ChevronRight size={14} className="text-slate-300 transition group-hover:translate-x-0.5 dark:text-slate-600" />
                     </button>
@@ -505,12 +505,12 @@ export default function Header({ onToggleSidebar }: HeaderProps) {
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="block text-sm font-semibold text-slate-700 dark:text-slate-200">Notificaciones</span>
-                      <span className="block text-[10px] text-slate-400 dark:text-slate-500">
+                      <span className="block text-[11px] text-slate-400 dark:text-slate-500">
                         {unread > 0 ? `${unread} pendientes de leer` : 'Estás al día'}
                       </span>
                     </span>
                     {unread > 0 && (
-                      <span className="rounded-full bg-red-500 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                      <span className="rounded-full bg-red-500 px-1.5 py-0.5 text-[11px] font-bold text-white">
                         {unread > 9 ? '9+' : unread}
                       </span>
                     )}
@@ -525,11 +525,11 @@ export default function Header({ onToggleSidebar }: HeaderProps) {
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="block text-sm font-semibold text-slate-700 group-hover:text-red-600 dark:text-slate-200 dark:group-hover:text-red-400">Cerrar sesión</span>
-                      <span className="block text-[10px] text-slate-400 dark:text-slate-500">Salir de SIGTM de forma segura</span>
+                      <span className="block text-[11px] text-slate-400 dark:text-slate-500">Salir de SIGTM de forma segura</span>
                     </span>
                   </button>
                 </div>
-                <div className="flex items-center gap-2 border-t border-slate-100 bg-slate-50/60 px-4 py-2.5 text-[10px] text-slate-400 dark:border-slate-800 dark:bg-slate-800/30 dark:text-slate-500">
+                <div className="flex items-center gap-2 border-t border-slate-100 bg-slate-50/60 px-4 py-2.5 text-[11px] text-slate-400 dark:border-slate-800 dark:bg-slate-800/30 dark:text-slate-500">
                   <UserRound size={12} /> Cuenta de personal · SIGTM
                 </div>
               </div>

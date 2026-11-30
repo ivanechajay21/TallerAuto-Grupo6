@@ -23,6 +23,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -121,5 +122,25 @@ class ServicioCatalogoControllerTest {
                 .andExpect(status().isForbidden());
 
         verify(servicioCatalogoService, never()).crearServicio(any());
+    }
+
+    @Test
+    @DisplayName("DELETE /api/catalogo-servicios/{id} desactiva el servicio")
+    @WithMockUser(authorities = "CONFIGURACION:EDITAR")
+    void eliminar_ok() throws Exception {
+        mockMvc.perform(delete("/api/catalogo-servicios/1"))
+                .andExpect(status().isNoContent());
+
+        verify(servicioCatalogoService).eliminarServicio(1L);
+    }
+
+    @Test
+    @DisplayName("DELETE /api/catalogo-servicios/{id} sin permiso devuelve 403")
+    @WithMockUser(authorities = "ORDENES:VER")
+    void eliminar_sinPermiso_403() throws Exception {
+        mockMvc.perform(delete("/api/catalogo-servicios/1"))
+                .andExpect(status().isForbidden());
+
+        verify(servicioCatalogoService, never()).eliminarServicio(any());
     }
 }

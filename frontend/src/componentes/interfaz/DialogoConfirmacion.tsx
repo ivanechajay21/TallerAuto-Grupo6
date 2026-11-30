@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { AlertTriangle, X } from 'lucide-react';
 import { cn } from '../../lib/utilidades';
@@ -34,20 +34,80 @@ export default function ConfirmDialog({
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
+  const titleId = useId();
+  const messageId = useId();
+  const tieneTitulo = title.trim().length > 0;
+  const dialogRef = useRef<HTMLDivElement>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
+  const previousActive = useRef<HTMLElement | null>(null);
+  const onCancelRef = useRef(onCancel);
+
+  useEffect(() => {
+    onCancelRef.current = onCancel;
+  }, [onCancel]);
 
   useEffect(() => {
     if (!open) return;
-    const focusTimer = window.setTimeout(() => confirmRef.current?.focus(), 150);
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !busy) onCancel();
+    previousActive.current = document.activeElement as HTMLElement | null;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      previousActive.current?.focus?.();
     };
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+
+    const focusTimer = window.setTimeout(() => confirmRef.current?.focus(), 150);
+
+    /** Controles enfocables del diálogo, en orden de tabulación. */
+    const controlesEnfocables = () => {
+      const root = dialogRef.current;
+      if (!root) return [] as HTMLElement[];
+      return Array.from(
+        root.querySelectorAll<HTMLElement>(
+          'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])',
+        ),
+      ).filter((element) => element.tabIndex >= 0);
+    };
+
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !busy) {
+        event.preventDefault();
+        onCancelRef.current();
+        return;
+      }
+      if (event.key !== 'Tab') return;
+
+      const controles = controlesEnfocables();
+      if (controles.length === 0) {
+        event.preventDefault();
+        dialogRef.current?.focus();
+        return;
+      }
+
+      const primero = controles[0];
+      const ultimo = controles[controles.length - 1];
+      const activo = document.activeElement as HTMLElement | null;
+      const dentro = !!activo && !!dialogRef.current?.contains(activo);
+
+      if (event.shiftKey && (activo === primero || !dentro)) {
+        event.preventDefault();
+        ultimo.focus();
+      } else if (!event.shiftKey && (activo === ultimo || !dentro)) {
+        event.preventDefault();
+        primero.focus();
+      }
+    };
+
     window.addEventListener('keydown', onKey);
     return () => {
       window.clearTimeout(focusTimer);
       window.removeEventListener('keydown', onKey);
     };
-  }, [open, busy, onCancel]);
+  }, [open, busy]);
 
   if (!open) return null;
 
@@ -57,14 +117,19 @@ export default function ConfirmDialog({
       onClick={() => !busy && onCancel()}
       role="alertdialog"
       aria-modal="true"
-      aria-labelledby="confirm-dialog-title"
+      aria-labelledby={tieneTitulo ? titleId : undefined}
+      aria-label={tieneTitulo ? undefined : 'Confirmación'}
+      aria-describedby={message ? messageId : undefined}
     >
       <div
-        className="w-full max-w-sm animate-dialog-in overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900"
+        ref={dialogRef}
+        tabIndex={-1}
+        className="w-full max-w-sm animate-dialog-in overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl outline-none dark:border-slate-700 dark:bg-slate-900"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="relative px-6 pt-6">
           <button
+            type="button"
             onClick={onCancel}
             disabled={busy}
             aria-label="Cerrar"
@@ -93,14 +158,16 @@ export default function ConfirmDialog({
                 <AlertTriangle size={26} />
               </div>
             </div>
-            <h2
-              id="confirm-dialog-title"
-              className="text-lg font-bold text-slate-900 dark:text-white"
-            >
-              {title}
-            </h2>
+            {tieneTitulo && (
+              <h2 id={titleId} className="text-lg font-bold text-slate-900 dark:text-white">
+                {title}
+              </h2>
+            )}
             {message && (
-              <div className="mt-2 text-sm leading-relaxed text-slate-500 dark:text-slate-400">
+              <div
+                id={messageId}
+                className="mt-2 text-sm leading-relaxed text-slate-500 dark:text-slate-400"
+              >
                 {message}
               </div>
             )}
@@ -108,6 +175,7 @@ export default function ConfirmDialog({
         </div>
         <div className="mt-6 flex gap-3 border-t border-slate-100 px-6 py-4 dark:border-slate-800">
           <button
+            type="button"
             onClick={onCancel}
             disabled={busy}
             className="flex-1 rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-50 disabled:opacity-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-800"
@@ -115,6 +183,7 @@ export default function ConfirmDialog({
             {cancelLabel}
           </button>
           <button
+            type="button"
             ref={confirmRef}
             onClick={onConfirm}
             disabled={busy}

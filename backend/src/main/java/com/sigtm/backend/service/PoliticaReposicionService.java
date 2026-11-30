@@ -82,4 +82,44 @@ public class PoliticaReposicionService {
             PoliticaReposicion data) {
         return ComprasResponses.PoliticaReposicionResponse.from(guardar(productId, supplierId, data));
     }
+
+    /**
+     * Da de baja o reactiva lógicamente una política de reposición.
+     *
+     * <p>La fila se conserva para no perder la configuración ni el histórico;
+     * al quedar inactiva deja de aplicarse en las sugerencias de reposición.</p>
+     *
+     * @param id     identificador de la política
+     * @param active nuevo estado
+     * @return la política persistida
+     * @throws ResourceNotFoundException si la política no existe
+     */
+    @Transactional
+    public PoliticaReposicion cambiarEstado(Long id, boolean active) {
+        PoliticaReposicion policy = policies.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Política de reposición no encontrada"));
+        policy.setActive(active);
+        PoliticaReposicion saved = policies.save(policy);
+        audit.registrar("UPDATE", "POLITICA_REPOSICION", saved.getId(),
+                "Política " + (active ? "reactivada" : "dada de baja"));
+        return saved;
+    }
+
+    /** Variante DTO de {@link #cambiarEstado(Long, boolean)}. */
+    @Transactional
+    public ComprasResponses.PoliticaReposicionResponse cambiarEstadoDto(Long id, boolean active) {
+        return ComprasResponses.PoliticaReposicionResponse.from(cambiarEstado(id, active));
+    }
+
+    /**
+     * Baja lógica usada por {@code DELETE}: conserva el registro para poder
+     * reactivarlo después mediante el cambio de estado.
+     *
+     * @param id identificador de la política
+     * @throws ResourceNotFoundException si la política no existe
+     */
+    @Transactional
+    public void darDeBaja(Long id) {
+        cambiarEstado(id, false);
+    }
 }

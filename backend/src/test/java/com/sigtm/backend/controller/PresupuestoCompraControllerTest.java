@@ -23,6 +23,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -90,5 +91,25 @@ class PresupuestoCompraControllerTest {
                 .andExpect(status().isForbidden());
 
         verify(service, never()).guardar(any());
+    }
+
+    @Test
+    @DisplayName("DELETE /api/presupuestos-compras/{periodo} desactiva con COMPRAS:APROBAR")
+    @WithMockUser(authorities = "COMPRAS:APROBAR")
+    void desactivar_ok() throws Exception {
+        mockMvc.perform(delete("/api/presupuestos-compras/2026-11"))
+                .andExpect(status().isNoContent());
+
+        verify(service).desactivar("2026-11");
+    }
+
+    @Test
+    @DisplayName("DELETE /api/presupuestos-compras/{periodo} sin COMPRAS:APROBAR devuelve 403")
+    @WithMockUser(authorities = "COMPRAS:VER")
+    void desactivar_sinPermiso_403() throws Exception {
+        mockMvc.perform(delete("/api/presupuestos-compras/2026-11"))
+                .andExpect(status().isForbidden());
+
+        verify(service, never()).desactivar(any());
     }
 }

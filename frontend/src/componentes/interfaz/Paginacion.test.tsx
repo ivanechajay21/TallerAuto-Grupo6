@@ -3,9 +3,10 @@ import { describe, it, expect, vi } from 'vitest';
 import Pagination from './Paginacion';
 
 describe('Pagination (estilo pills)', () => {
-  it('no renderiza nada cuando hay una sola página', () => {
-    const { container } = render(<Pagination page={1} pageCount={1} onChange={() => {}} />);
-    expect(container).toBeEmptyDOMElement();
+  it('muestra una sola página con la navegación deshabilitada', () => {
+    render(<Pagination page={1} pageCount={1} onChange={() => {}} />);
+    expect(screen.getByRole('button', { name: '1' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Página anterior' })).toBeDisabled();
   });
 
   it('muestra el contador «Mostrando X–Y de Z» y los números de página', () => {

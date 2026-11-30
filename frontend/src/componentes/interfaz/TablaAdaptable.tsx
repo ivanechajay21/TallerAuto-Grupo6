@@ -13,6 +13,36 @@ export interface ResponsiveColumn<T> {
   hideOnDesktop?: boolean;
 }
 
+/** Cabeceras cuyo contenido suele ser numérico o monetario. */
+const CABECERAS_NUMERICAS =
+  /(monto|total|subtotal|precio|costo|importe|saldo|cantidad|stock|unidades|descuento|impuesto|igv|valor|kilometraje|\bkm\b|\bd[ií]as?\b|plazo|n[uú]mero|n[.º°]|tel[eé]fono|documento|dni|ruc|\ba[nñ]o\b|\bmes\b|porcentaje|%)/i;
+
+/** Valores como «S/ 1,234.50», «12 km», «25 %» o «(120.00)». */
+const VALOR_NUMERICO =
+  /^\s*(?:S\/|\$|€)?\s*\(?-?\d[\d.,]*\)?(?:\s*%|\s*(?:km|d[ií]as?|unidades?))?\s*$/i;
+
+/**
+ * Determina si una columna debe usar cifras tabulares. Se apoya en la clase
+ * de la columna, en su cabecera y, como refuerzo, en una muestra del contenido
+ * cuando este es un valor primitivo.
+ */
+function esColumnaNumerica<T>(columna: ResponsiveColumn<T>, filas: T[]): boolean {
+  if (columna.className && /(tabular-nums|text-right|text-end)/.test(columna.className)) {
+    return true;
+  }
+  if (CABECERAS_NUMERICAS.test(columna.header)) return true;
+
+  const muestra = filas.slice(0, 5);
+  if (muestra.length === 0) return false;
+  return muestra.every((fila) => {
+    const valor = columna.render(fila);
+    if (typeof valor === 'number') return true;
+    return typeof valor === 'string' && VALOR_NUMERICO.test(valor);
+  });
+}
+
+const TIPOGRAFIA_CABECERA = 'text-[11px] font-bold uppercase tracking-[0.08em]';
+
 interface ResponsiveTableProps<T> {
   columns: ResponsiveColumn<T>[];
   rows: T[];
@@ -48,6 +78,9 @@ export default function ResponsiveTable<T>({
 
   const paginacion = usePagination(rows, pageSize);
   const visibles = pageSize > 0 ? paginacion.pageItems : rows;
+  const columnasNumericas = new Set(
+    columns.filter((col) => esColumnaNumerica(col, rows)).map((col) => col.key),
+  );
 
   const renderTitle = (row: T) => (cardTitle ? cardTitle(row) : titleColumn?.render(row));
 
@@ -63,7 +96,10 @@ export default function ResponsiveTable<T>({
                   key={col.key}
                   scope="col"
                   className={cn(
-                    'px-5 py-3 text-left text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500 dark:text-slate-400',
+                    'px-5 py-3 text-left',
+                    TIPOGRAFIA_CABECERA,
+                    'text-slate-500 dark:text-slate-400',
+                    columnasNumericas.has(col.key) && 'tabular-nums',
                     col.className
                   )}
                 >
@@ -83,6 +119,7 @@ export default function ResponsiveTable<T>({
                     key={col.key}
                     className={cn(
                       'whitespace-nowrap px-5 py-3.5 align-middle text-sm',
+                      columnasNumericas.has(col.key) && 'tabular-nums',
                       col.className
                     )}
                   >
@@ -111,10 +148,23 @@ export default function ResponsiveTable<T>({
                 <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 border-t border-slate-100 pt-3 dark:border-slate-800">
                   {detailColumns.map((col) => (
                     <div key={col.key} className={cn(col.className)}>
-                      <dt className="text-[10px] font-bold uppercase tracking-[0.08em] text-slate-400 dark:text-slate-500">
+                      <dt
+                        className={cn(
+                          TIPOGRAFIA_CABECERA,
+                          'text-slate-400 dark:text-slate-500',
+                          columnasNumericas.has(col.key) && 'tabular-nums',
+                        )}
+                      >
                         {col.header}
                       </dt>
-                      <dd className="mt-1 text-sm text-slate-700 dark:text-slate-300">{col.render(row)}</dd>
+                      <dd
+                        className={cn(
+                          'mt-1 text-sm text-slate-700 dark:text-slate-300',
+                          columnasNumericas.has(col.key) && 'tabular-nums',
+                        )}
+                      >
+                        {col.render(row)}
+                      </dd>
                     </div>
                   ))}
                 </dl>

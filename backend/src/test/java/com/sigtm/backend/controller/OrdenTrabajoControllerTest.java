@@ -24,6 +24,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -120,5 +121,67 @@ class OrdenTrabajoControllerTest {
                 .andExpect(status().isForbidden());
 
         verify(ordenTrabajoService, never()).eliminarItem(any());
+    }
+
+    @Test
+    @DisplayName("PATCH /api/ordenes-trabajo/{id}/anular con ORDENES:ELIMINAR devuelve 200")
+    @WithMockUser(authorities = "ORDENES:ELIMINAR")
+    void anularOrden_conPermiso_ok() throws Exception {
+        when(ordenTrabajoService.anularOrdenTrabajo(5L))
+                .thenReturn(Map.of("id", 5, "orderNumber", "OT-000005", "status", "ANULADA"));
+
+        mockMvc.perform(patch("/api/ordenes-trabajo/5/anular"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ANULADA"));
+
+        verify(ordenTrabajoService).anularOrdenTrabajo(5L);
+    }
+
+    @Test
+    @DisplayName("PATCH /api/ordenes-trabajo/{id}/anular sin ORDENES:ELIMINAR devuelve 403")
+    @WithMockUser(authorities = "ORDENES:CAMBIAR_ESTADO")
+    void anularOrden_sinPermiso_403() throws Exception {
+        mockMvc.perform(patch("/api/ordenes-trabajo/5/anular"))
+                .andExpect(status().isForbidden());
+
+        verify(ordenTrabajoService, never()).anularOrdenTrabajo(any());
+    }
+
+    @Test
+    @DisplayName("PATCH /api/ordenes-trabajo/{id}/estado con ORDENES:CAMBIAR_ESTADO devuelve 200")
+    @WithMockUser(authorities = "ORDENES:CAMBIAR_ESTADO")
+    void actualizarEstado_conPermiso_ok() throws Exception {
+        when(ordenTrabajoService.actualizarEstado(5L, "EN_DIAGNOSTICO"))
+                .thenReturn(Map.of("id", 5, "orderNumber", "OT-000005", "status", "EN_DIAGNOSTICO"));
+
+        mockMvc.perform(patch("/api/ordenes-trabajo/5/estado").param("status", "EN_DIAGNOSTICO"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("EN_DIAGNOSTICO"));
+
+        verify(ordenTrabajoService).actualizarEstado(5L, "EN_DIAGNOSTICO");
+    }
+
+    @Test
+    @DisplayName("PATCH /api/ordenes-trabajo/{id}/estado sin ORDENES:CAMBIAR_ESTADO devuelve 403")
+    @WithMockUser(authorities = "ORDENES:EDITAR")
+    void actualizarEstado_sinPermiso_403() throws Exception {
+        mockMvc.perform(patch("/api/ordenes-trabajo/5/estado").param("status", "EN_DIAGNOSTICO"))
+                .andExpect(status().isForbidden());
+
+        verify(ordenTrabajoService, never()).actualizarEstado(any(), any());
+    }
+
+    @Test
+    @DisplayName("PATCH /api/ordenes-trabajo/detalles/{id}/estado con MI_TRABAJO:CAMBIAR_ESTADO devuelve 200")
+    @WithMockUser(authorities = "MI_TRABAJO:CAMBIAR_ESTADO")
+    void actualizarEstadoItem_mecanico_ok() throws Exception {
+        when(ordenTrabajoService.actualizarEstadoItem(10L, "IN_PROGRESS"))
+                .thenReturn(Map.of("id", 10, "status", "IN_PROGRESS"));
+
+        mockMvc.perform(patch("/api/ordenes-trabajo/detalles/10/estado").param("status", "IN_PROGRESS"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("IN_PROGRESS"));
+
+        verify(ordenTrabajoService).actualizarEstadoItem(10L, "IN_PROGRESS");
     }
 }

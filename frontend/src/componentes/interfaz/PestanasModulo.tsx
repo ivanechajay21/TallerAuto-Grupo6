@@ -52,7 +52,7 @@ export default function PestanasModulo({
             {item.count != null && (
               <span
                 className={cn(
-                  'rounded-full px-2 py-0.5 text-[10px] font-bold',
+                  'rounded-full px-2 py-0.5 text-[11px] font-bold',
                   active
                     ? 'bg-white/20 text-white'
                     : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400',

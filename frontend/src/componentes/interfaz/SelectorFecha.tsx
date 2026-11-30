@@ -209,7 +209,7 @@ export default function SelectorFecha({
             <>
               <div className="grid grid-cols-7 gap-1">
                 {DIAS.map((day) => (
-                  <span key={day} className="py-1 text-center text-[10px] font-bold uppercase text-slate-400">{day}</span>
+                  <span key={day} className="py-1 text-center text-[11px] font-bold uppercase text-slate-400">{day}</span>
                 ))}
               </div>
               <div className="grid grid-cols-7 gap-1">

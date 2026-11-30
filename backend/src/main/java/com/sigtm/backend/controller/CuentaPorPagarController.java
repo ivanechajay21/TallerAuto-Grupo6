@@ -2,6 +2,7 @@ package com.sigtm.backend.controller;
 
 import com.sigtm.backend.dto.ComprasResponses;
 import com.sigtm.backend.dto.CrearFacturaProveedorRequest;
+import com.sigtm.backend.dto.ActualizarFacturaProveedorRequest;
 import com.sigtm.backend.dto.RegistrarPagoProveedorRequest;
 import com.sigtm.backend.service.CuentaPorPagarService;
 import jakarta.validation.Valid;
@@ -48,6 +49,22 @@ public class CuentaPorPagarController {
     public ResponseEntity<ComprasResponses.FacturaProveedorResponse> pagar(@PathVariable Long id,
             @Valid @RequestBody RegistrarPagoProveedorRequest r) {
         return ResponseEntity.ok(service.pagarDto(id, r));
+    }
+
+    /**
+     * Actualiza una cuenta por pagar pendiente o parcial, con o sin pagos registrados.
+     *
+     * <p>El total no puede ser menor a lo pagado; el saldo y el estado se recalculan.</p>
+     *
+     * @param id identificador de la factura
+     * @param r  nuevos datos del comprobante
+     * @return la factura actualizada con su saldo recalculado
+     */
+    @PutMapping("/{id}")
+    @PreAuthorize("hasAuthority('COMPRAS:EDITAR')")
+    public ResponseEntity<ComprasResponses.FacturaProveedorResponse> actualizar(@PathVariable Long id,
+            @Valid @RequestBody ActualizarFacturaProveedorRequest r) {
+        return ResponseEntity.ok(service.actualizarDto(id, r));
     }
 
     @PatchMapping("/{id}/anular")

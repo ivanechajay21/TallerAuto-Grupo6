@@ -97,3 +97,7 @@ export const updateServiceCatalog = async (id: number, service: Partial<ServiceC
   const response = await api.put(`/catalogo-servicios/${id}`, service);
   return response.data;
 };
+
+export const deleteServiceCatalog = async (id: number): Promise<void> => {
+  await api.delete(`/catalogo-servicios/${id}`);
+};

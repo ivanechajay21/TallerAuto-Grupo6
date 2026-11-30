@@ -57,12 +57,12 @@ public interface ItemOrdenTrabajoRepository extends JpaRepository<ItemOrdenTraba
     /**
      * Suma el valor estimado de los ítems de órdenes que siguen activas.
      *
-     * @return valor total de las órdenes no finalizadas, o cero si no hay ítems.
+     * @return valor total de las órdenes no finalizadas ni anuladas, o cero si no hay ítems.
      */
     @Query("""
             select coalesce(sum(i.price * i.quantity), 0)
             from ItemOrdenTrabajo i
-            where i.workOrder.status <> 'FINALIZADO'
+            where i.workOrder.status <> 'FINALIZADO' and i.workOrder.status <> 'ANULADA'
             """)
     BigDecimal sumarValorActivo();
 }

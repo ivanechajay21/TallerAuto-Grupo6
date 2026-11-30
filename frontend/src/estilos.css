@@ -1,6 +1,46 @@
-@import "tailwindcss";
+﻿@import "tailwindcss";
 
 @custom-variant dark (&:where(.dark, .dark *));
+
+/* ==========================================================================
+   Tokens del sistema de diseÃ±o
+   --------------------------------------------------------------------------
+   Se declaran como variables CSS para poder adaptarlos por tema y se exponen
+   a Tailwind v4 mediante `@theme inline` (font-sans, primary, success,
+   warning y danger). Los nombres `--sd-*` evitan colisiones con los tokens
+   HSL heredados (`--primary`, `--destructive`, ...).
+   ========================================================================== */
+@theme inline {
+  --font-sans: var(--sd-font-sans);
+
+  --color-primary: var(--sd-primary);
+  --color-primary-foreground: #ffffff;
+  --color-success: var(--sd-success);
+  --color-warning: var(--sd-warning);
+  --color-danger: var(--sd-danger);
+}
+
+:root {
+  /* Contraste AA: slate-400 se oscurece en claro y se mantiene en oscuro. */
+  --color-slate-400: #64748b;
+  --sd-font-sans: "Inter", "Segoe UI", ui-sans-serif, system-ui, -apple-system,
+    Roboto, "Helvetica Neue", Arial, sans-serif;
+
+  --sd-primary: #2563eb;
+  --sd-success: #16a34a;
+  --sd-warning: #d97706;
+  --sd-danger: #dc2626;
+  --sd-focus-ring: #2563eb;
+}
+
+.dark {
+  --color-slate-400: #94a3b8;
+  --sd-primary: #60a5fa;
+  --sd-success: #4ade80;
+  --sd-warning: #fbbf24;
+  --sd-danger: #f87171;
+  --sd-focus-ring: #60a5fa;
+}
 
 .theme-switching,
 .theme-switching *,
@@ -17,11 +57,43 @@
 }
 
 :root {
+  /* Contraste AA: slate-400 se oscurece en claro y se mantiene en oscuro. */
+  --color-slate-400: #64748b;
   color-scheme: light;
 }
 
 .dark {
+  --color-slate-400: #94a3b8;
   color-scheme: dark;
+}
+
+/* TipografÃ­a base y selecciÃ³n de texto del sistema. */
+@layer base {
+  html {
+    font-family: var(--sd-font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    font-family: inherit;
+  }
+
+  ::selection {
+    background-color: #2563eb;
+    color: #ffffff;
+  }
+}
+
+/*
+ * Foco visible consistente para controles interactivos. Se declara sin capa
+ * para prevalecer sobre utilidades como `outline-none` y garantizar que la
+ * navegaciÃ³n por teclado siempre sea perceptible.
+ */
+:where(button, a[href], input, select, textarea, [role="button"], [tabindex]:not([tabindex="-1"])):focus-visible {
+  outline: 2px solid var(--sd-focus-ring);
+  outline-offset: 2px;
 }
 
 @keyframes toast-in {
@@ -324,6 +396,76 @@
     animation: check-pop 0.4s cubic-bezier(0.16, 1, 0.3, 1) both;
   }
 
+  @keyframes otp-pop {
+    0% {
+      opacity: 0;
+      transform: scale(0.55) translateY(5px);
+    }
+    60% {
+      opacity: 1;
+      transform: scale(1.12) translateY(0);
+    }
+    100% {
+      opacity: 1;
+      transform: scale(1) translateY(0);
+    }
+  }
+  .animate-otp-pop {
+    animation: otp-pop 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  @keyframes shake-x {
+    0%,
+    100% {
+      transform: translateX(0);
+    }
+    20% {
+      transform: translateX(-7px);
+    }
+    40% {
+      transform: translateX(7px);
+    }
+    60% {
+      transform: translateX(-4px);
+    }
+    80% {
+      transform: translateX(4px);
+    }
+  }
+  .animate-shake {
+    animation: shake-x 0.42s ease-in-out both;
+  }
+
+  @keyframes success-ring {
+    0% {
+      opacity: 0;
+      transform: scale(0.7);
+    }
+    55% {
+      opacity: 1;
+      transform: scale(1.06);
+    }
+    100% {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
+  .animate-success-ring {
+    animation: success-ring 0.55s cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  @keyframes loading-bar {
+    0% {
+      transform: translateX(-130%);
+    }
+    100% {
+      transform: translateX(340%);
+    }
+  }
+  .animate-loading-bar {
+    animation: loading-bar 1.1s ease-in-out infinite;
+  }
+
   /* Custom Sleek Scrollbars */
   .sidebar-scrollbar::-webkit-scrollbar {
     width: 5px;
@@ -364,6 +506,8 @@
 
 @layer base {
   :root {
+  /* Contraste AA: slate-400 se oscurece en claro y se mantiene en oscuro. */
+  --color-slate-400: #64748b;
     --background: 0 0% 100%;
     --foreground: 222.2 84% 4.9%;
 
@@ -396,6 +540,7 @@
   }
  
   .dark {
+  --color-slate-400: #94a3b8;
     --background: 222.2 84% 4.9%;
     --foreground: 210 40% 98%;
  
@@ -550,3 +695,64 @@
     linear-gradient(45deg, transparent 75%, #1e293b 75%),
     linear-gradient(-45deg, transparent 75%, #1e293b 75%);
 }
+
+@keyframes planes-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-5px); }
+}
+
+@keyframes planes-glow {
+  0%, 100% {
+    box-shadow: 0 14px 32px -12px rgba(37, 99, 235, 0.65), 0 0 0 0 rgba(59, 130, 246, 0.35);
+  }
+  50% {
+    box-shadow: 0 20px 42px -12px rgba(37, 99, 235, 0.85), 0 0 0 10px rgba(59, 130, 246, 0);
+  }
+}
+
+@keyframes planes-shine {
+  0% { transform: translateX(-160%) skewX(-18deg); }
+  55%, 100% { transform: translateX(260%) skewX(-18deg); }
+}
+
+@keyframes planes-sparkle {
+  0%, 100% { transform: rotate(0) scale(1); }
+  25% { transform: rotate(-14deg) scale(1.16); }
+  75% { transform: rotate(12deg) scale(1.1); }
+}
+
+.planes-flotante {
+  animation: planes-float 3.8s ease-in-out infinite, planes-glow 3s ease-in-out infinite;
+}
+
+.planes-flotante__shine {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 38%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.42), transparent);
+  animation: planes-shine 3.4s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.planes-flotante__icon {
+  animation: planes-sparkle 2.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .planes-flotante,
+  .planes-flotante__shine,
+  .planes-flotante__icon {
+    animation: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-otp-pop,
+  .animate-shake,
+  .animate-success-ring,
+  .animate-loading-bar {
+    animation: none;
+  }
+}
+

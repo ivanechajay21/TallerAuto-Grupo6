@@ -1,282 +1,323 @@
-# SIGTM — Sistema Integral de Gestión para Talleres Mecánicos
+# SIGTM — Sistema Integral de Gestión de Taller Mecánico
 
-Aplicación web para administrar la operación de un taller mecánico: clientes y vehículos, citas, recepción, órdenes de trabajo, inventario, facturación, reportes, usuarios y permisos.
+![Java](https://img.shields.io/badge/Java-21-ED8B00?logo=openjdk&logoColor=white)
+![Spring Boot](https://img.shields.io/badge/Spring_Boot-4.1-6DB33F?logo=springboot&logoColor=white)
+![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=0B1220)
+![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?logo=typescript&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
 
-## Componentes
+Aplicación web para administrar la operación completa de un taller mecánico: clientes, vehículos, citas, recepción, órdenes de trabajo, inventario, facturación, compras, abastecimiento, usuarios, permisos y auditoría.
 
-| Componente | Tecnología | Responsabilidad |
-|---|---|---|
-| `frontend/` | React 19, TypeScript, Vite y Tailwind CSS | Interfaz SPA, control de acceso por permiso, paneles, formularios, exportación de PDF y Excel. |
-| `backend/` | Java 21, Spring Boot, Spring Security, JPA y JWT | API REST, reglas de negocio, autenticación/autorización, auditoría, correo y carga de archivos. |
-| MySQL 8 | Base de datos | Persistencia de usuarios, operación del taller, catálogos y auditoría. |
-| `docs/` y `API.md` | Markdown | Arquitectura, métricas del proyecto y referencia detallada de la API. |
+![Panel principal](assets/capturas/panel.png)
 
-La comunicación habitual es: **React → `/api` → Spring Boot → MySQL**. El JWT viaja en una cookie `HttpOnly` y el backend autoriza cada operación mediante permisos; las peticiones que modifican estado usan además un token CSRF.
+---
 
-Composición del código con la métrica de **GitHub Linguist (por bytes): Java 50.2 %**, TypeScript/TSX 48.1 % y configuración/CSS 1.7 %. El detalle por líneas, archivos y paquetes está en [`docs/ESTADISTICAS.md`](docs/ESTADISTICAS.md).
+## Contenido
+
+- [Estado del proyecto](#estado-del-proyecto)
+- [Funcionalidades](#funcionalidades)
+- [Arquitectura](#arquitectura)
+- [Tecnologías](#tecnologías)
+- [Inicio rápido con Docker](#inicio-rápido-con-docker)
+- [Variables de entorno](#variables-de-entorno)
+- [Cuentas de demostración](#cuentas-de-demostración)
+- [Capturas](#capturas)
+- [Pruebas](#pruebas)
+- [Estructura del proyecto](#estructura-del-proyecto)
+- [Documentación](#documentación)
+- [Seguridad y producción](#seguridad-y-producción)
+
+---
+
+## Estado del proyecto
+
+| Indicador | Estado |
+|---|---:|
+| Backend | **692 pruebas, 0 fallos** |
+| Frontend | **108 pruebas, 0 fallos** |
+| E2E Playwright | **10/10** (escritorio y móvil) |
+| Build frontend | OK |
+| Docker | Backend, frontend y PostgreSQL saludables |
+
+
+El sistema está operativo en un entorno Docker con PostgreSQL y cubre el flujo completo del taller, desde la cita hasta la entrega del vehículo y la facturación.
+
+---
 
 ## Funcionalidades
 
-- Gestión de clientes, vehículos e historial.
-- Citas, recepción de vehículos y emisión de órdenes de trabajo.
-- Asignación y seguimiento de trabajos de mecánicos.
-- Inventario, movimientos de existencias y catálogo de servicios.
-- Facturación con emisión de factura o boleta, series y correlativos propios, comprobantes PDF profesionales, control de pagos y dashboard con centro de reportes exportable a PDF/Excel.
-- Compras, proveedores y contratos, aprobaciones multinivel, recepciones, seguimiento logístico, reposición, planificación, presupuesto y cuentas por pagar.
-- Usuarios, roles, permisos, configuración y auditoría.
-- Recuperación de contraseña por SMTP y carga de imágenes/documentos de recepción.
+### Operación del taller
+- Gestión de clientes, vehículos e historial de servicios.
+- Agenda de citas con validación de fechas pasadas y solapamiento de vehículo/mecánico.
+- Asignación de mecánico desde la cita y visualización en la orden.
+- Recepción digital con inspección visual, daños, accesorios y fotos.
+- Órdenes de trabajo con máquina de estados, ítems, repuestos y responsables.
+- Entrega sincronizada: recepción ↔ orden ↔ cita.
+- Módulo **Mi trabajo** con pestañas Pendientes, En progreso y Completados.
 
-## Requisitos
+### Inventario y facturación
+- Catálogo de productos y servicios.
+- Movimientos de entrada, salida, ajustes y devoluciones.
+- Alertas de stock bajo.
+- Facturación con factura/boleta, series y correlativos.
+- Comprobantes PDF, control de pagos y **notas de crédito**.
+- Centro de reportes con exportación a PDF y Excel.
 
-La forma recomendada de ejecutar el sistema requiere únicamente:
+### Compras y abastecimiento
+- Proveedores, contratos y evaluación de proveedores.
+- Órdenes de compra, cotizaciones, aprobaciones multinivel y recepciones.
+- Devoluciones, seguimiento logístico y cuentas por pagar.
+- Planes de compra, presupuestos, reposición y pronósticos.
+- Pestaña **Calidad de proveedores**: incidencias, evaluaciones, precios e inspecciones.
 
+### Administración y seguridad
+- Usuarios, roles y matriz de permisos.
+- Autenticación JWT en cookie `HttpOnly` + CSRF.
+- MFA TOTP para administradores.
+- Autoregistro con verificación de correo y recuperación de contraseña por Gmail.
+- Auditoría de operaciones y notificaciones internas.
+- Configuración de identidad del taller, correo saliente y notificaciones.
+
+### Comercial
+- Página de planes en el login: **Taller Pro S/250** y **Taller Empresa S/500**.
+- Formulario de **solicitud de demo** separado del registro de usuarios.
+- Registro de leads en `solicitudes_demo`.
+- Botón **Abrir WhatsApp** con mensaje precargado tras enviar la demo.
+
+---
+
+## Arquitectura
+
+![Arquitectura](assets/arquitectura-sigtm.png)
+
+```text
+React 19 + Vite + Tailwind
+        │  HTTPS/JSON + cookies HttpOnly + CSRF
+        ▼
+Spring Boot 4 (API REST, seguridad, reglas de negocio)
+        │  JPA / Hibernate
+        ▼
+PostgreSQL 16
+```
+
+- **Frontend:** SPA con rutas protegidas por permisos y carga diferida por módulo.
+- **Backend:** API REST con servicios transaccionales, auditoría y DTOs.
+- **Base de datos:** PostgreSQL; el perfil `mysql` se conserva para compatibilidad.
+- **Correo:** SMTP de Gmail con App Password.
+- **Archivos:** carga de imágenes de recepción y logo del taller.
+
+---
+
+## Tecnologías
+
+| Capa | Tecnología |
+|---|---|
+| Backend | Java 21, Spring Boot 4.1, Spring Security, Spring Data JPA, JWT, Maven |
+| Frontend | React 19, TypeScript, Vite 5, Tailwind CSS v4, Axios, Recharts, Lucide |
+| Base de datos | PostgreSQL 16 |
+| Infraestructura | Docker, Docker Compose, Nginx |
+| Pruebas | JUnit 5, Mockito, Vitest, Testing Library, Playwright |
+| Correo | Gmail SMTP / App Password |
+
+---
+
+## Inicio rápido con Docker
+
+### Requisitos
 - Docker Engine con Docker Compose v2.
 
-Para desarrollo sin contenedores se necesita:
+### 1. Crear el archivo de entorno
 
-- Java 21.
-- Node.js 22 (o una versión compatible con las dependencias del frontend) y npm.
-- MySQL 8.
-
-## Entorno de desarrollo
-
-### Desarrollo con Docker
-
-1. Crea el archivo de variables a partir del ejemplo y define un secreto JWT de desarrollo:
-
-   ```bash
-   cp .env.example .env
-   openssl rand -base64 48
-   ```
-
-   Copia la salida del segundo comando en `JWT_SECRET` dentro de `.env`. Para correo Gmail usa una *App Password*. No publiques este archivo ni uses secretos reales de producción.
-
-2. Construye e inicia todos los servicios:
-
-   ```bash
-   docker compose up --build
-   ```
-
-   El Excel del Centro de Reportes se genera en el backend con Apache POI y
-   diseño corporativo (`USE_APACHE_POI=true`, valor por defecto). Si el endpoint
-   no está disponible, el frontend usa automáticamente la exportación local con
-   `xlsx`. Como Vite incorpora esta variable al compilar, reconstruye el frontend
-   si cambias su valor.
-
-3. Abre los servicios:
-
-   | Servicio | URL |
-   |---|---|
-   | Aplicación web | http://localhost:3000 |
-   | API REST | http://localhost:8080/api |
-   | phpMyAdmin | http://localhost:8081 |
-   | MySQL | `localhost:3306` |
-
-### Desarrollo con recarga automática
-
-Para desarrollar dentro de Docker con Vite y recarga automática del frontend, usa la configuración específica de desarrollo. Mantiene volúmenes y nombres de contenedor distintos al entorno integrado estándar:
-
-```bash
-docker compose -f docker-compose.dev.yml up --build
+```powershell
+Copy-Item .env.postgres.example .env.postgres
 ```
+
+Edita `.env.postgres` y define como mínimo:
+
+```env
+JWT_SECRET=un_secreto_base64_de_al_menos_32_bytes
+MAIL_USERNAME=tucuenta@gmail.com
+MAIL_PASSWORD=tu_app_password
+VITE_WHATSAPP_VENTAS=51947310432
+```
+
+> Genera el JWT con `openssl rand -base64 48` o cualquier generador criptográfico.
+
+### 2. Levantar el stack
+
+```powershell
+docker compose -f docker-compose.postgres.yml --env-file .env.postgres up -d --build
+```
+
+### 3. Abrir los servicios
 
 | Servicio | URL |
 |---|---|
-| Frontend Vite (HMR) | http://localhost:5173 |
-| API REST | http://localhost:8080/api |
-| phpMyAdmin | http://localhost:8081 |
+| Aplicación web | <http://localhost:3001> |
+| API REST | <http://localhost:8084/api> |
+| pgAdmin | <http://localhost:8083> |
+| PostgreSQL | `localhost:5432` |
+| Health check | <http://localhost:8084/actuator/health> |
 
-El código de `frontend/` y `backend/` se monta en los contenedores. Los cambios del frontend se reflejan automáticamente; para cambios Java, reinicia el servicio backend con `docker compose -f docker-compose.dev.yml restart backend`.
+### 4. Detener el entorno
 
-Para detener este entorno sin borrar sus datos:
-
-```bash
-docker compose -f docker-compose.dev.yml down
+```powershell
+docker compose -f docker-compose.postgres.yml --env-file .env.postgres down
 ```
 
-Con `SEED_DATA=true`, el primer arranque crea esquema, roles, permisos y datos de muestra. Las siguientes cuentas son exclusivas de desarrollo:
+Para eliminar también los datos:
+
+```powershell
+docker compose -f docker-compose.postgres.yml --env-file .env.postgres down -v
+```
+
+---
+
+## Variables de entorno
+
+| Variable | Uso |
+|---|---|
+| `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | Base de datos |
+| `JWT_SECRET`, `JWT_EXPIRATION_MS` | Firma y vigencia del token |
+| `MFA_REQUIRED_FOR_ADMIN` | MFA obligatorio para administradores |
+| `COOKIE_SECURE`, `COOKIE_SAME_SITE` | Cookies de sesión |
+| `FRONTEND_URL`, `CORS_ALLOWED_ORIGINS` | URL pública y CORS |
+| `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD` | Gmail SMTP |
+| `REGISTRO_LOG_ENLACE` | Enlace de verificación en log (desarrollo) |
+| `SEED_DATA` | Datos y cuentas de demostración |
+| `VITE_WHATSAPP_VENTAS` | Número comercial del botón de WhatsApp |
+| `USE_APACHE_POI` | Exportación Excel en backend |
+
+La guía completa de Gmail está en [`CONFIGURACION-CORREO-GMAIL.md`](CONFIGURACION-CORREO-GMAIL.md).
+
+---
+
+## Cuentas de demostración
+
+Con `SEED_DATA=true`:
 
 | Usuario | Contraseña | Rol |
 |---|---|---|
-| `admin` | `admin123` | Administrador |
+| `admin` | `admin123` | Administrador (MFA obligatorio) |
 | `gerente` | `gerente123` | Gerente |
 | `recepcion` | `recepcion123` | Recepcionista |
 | `mecanico` | `mecanico123` | Mecánico |
 | `almacen` | `almacen123` | Almacenero |
 
-Los contenedores usan los valores definidos en `.env`. phpMyAdmin se conecta al servidor `mysql`; usa las credenciales configuradas por `ROOT_PASSWORD`, `MYSQL_USER` y `MYSQL_PASSWORD`.
+> **Importante:** cambia todas las contraseñas y desactiva `SEED_DATA` antes de publicar en producción.
 
-Para detener los servicios conservando la base de datos y los archivos cargados:
+---
 
-```bash
-docker compose down
-```
+## Capturas
 
-Para reiniciar completamente el entorno local, incluidos volúmenes de MySQL y archivos subidos:
+### Login y planes
+| Login | Planes y demo |
+|---|---|
+| ![Login](assets/capturas/login.png) | ![Planes](assets/capturas/planes.png) |
 
-```bash
-docker compose down -v
-```
+### Operación
+| Panel | Órdenes de trabajo |
+|---|---|
+| ![Panel](assets/capturas/panel.png) | ![Órdenes](assets/capturas/ordenes.png) |
 
-> Este último comando elimina datos locales de forma irreversible.
+| Agenda y citas | Compras |
+|---|---|
+| ![Citas](assets/capturas/citas.png) | ![Compras](assets/capturas/compras.png) |
 
-### Desarrollo local sin contenedores
+---
 
-### 1. Base de datos
+## Pruebas
 
-Inicia MySQL 8 y crea una base y usuario equivalentes a los valores por defecto:
+### Backend
 
-```sql
-CREATE DATABASE sigtm_db;
-CREATE USER 'sigtm_user'@'localhost' IDENTIFIED BY 'sigtm_password';
-GRANT ALL PRIVILEGES ON sigtm_db.* TO 'sigtm_user'@'localhost';
-FLUSH PRIVILEGES;
-```
-
-También puedes iniciar solo la base de datos con Docker:
-
-```bash
-docker compose up mysql phpmyadmin
-```
-
-### 2. Backend
-
-Desde otra terminal:
-
-```bash
+```powershell
 cd backend
-sh ./mvnw spring-boot:run
+.\mvnw.cmd test
 ```
 
-La API quedará disponible en `http://localhost:8080`. La configuración está en `backend/src/main/resources/application.yml` y admite, entre otras, estas variables de entorno:
+### Frontend
 
-```bash
-export DB_URL='jdbc:mysql://localhost:3306/sigtm_db?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true'
-export DB_USERNAME='sigtm_user'
-export DB_PASSWORD='sigtm_password'
-export JWT_SECRET="$(openssl rand -base64 48)"
-export MAIL_USERNAME='tu.correo@gmail.com'
-export MAIL_PASSWORD='tu_app_password'
-export FRONTEND_URL='http://localhost:5173'
-export SEED_DATA='true'
-export USE_APACHE_POI='true' # valor por defecto: Excel corporativo con Apache POI
-```
-
-La recuperación de contraseña envía el enlace al correo real registrado en la cuenta del usuario. Para Gmail usa una contraseña de aplicación (`MAIL_PASSWORD`) y verifica que `MAIL_USERNAME` sea la misma cuenta remitente. Puedes validar la conexión desde **Configuración → Correo saliente → Probar envío**. Cuando el usuario restablece su contraseña, el sistema genera una notificación interna para los administradores en el centro de notificaciones.
-
-### 3. Frontend
-
-En otra terminal:
-
-```bash
+```powershell
 cd frontend
-npm ci
-npm run dev
-```
-
-Vite mostrará normalmente la aplicación en `http://localhost:5173`. En desarrollo, el proxy de Vite envía `/api` y `/uploads` al backend en el puerto 8080.
-
-Si el API se encuentra en otro host o puerto, crea `frontend/.env.local` con una URL accesible desde el navegador:
-
-```bash
-VITE_API_URL=http://localhost:8080/api
-```
-
-## Pruebas y compilación
-
-```bash
-# Backend: pruebas y empaquetado
-cd backend
-sh ./mvnw test
-sh ./mvnw package
-
-# Frontend: pruebas, análisis y compilación de producción
-cd ../frontend
-npm ci
 npm test
-npm run lint
 npm run build
 ```
 
-La compilación de producción del frontend se publica con Nginx en la imagen Docker. Nginx también redirige `/api` y `/uploads` al contenedor del backend, por lo que no se requiere configurar `VITE_API_URL` al utilizar `docker compose`.
+### E2E Playwright
 
-Las pruebas de contexto del backend usan **Testcontainers** para levantar un MySQL temporal. Por eso `./mvnw test` requiere que Docker Desktop esté en ejecución, pero ya no depende de un MySQL local ni de configurar `DB_PASSWORD` o `JWT_SECRET` a mano.
-
-La cobertura se genera con JaCoCo en CI (`./mvnw -Djacoco.skip=false test`) y el reporte HTML queda en `backend/target/site/jacoco/index.html`. El endpoint público `GET /actuator/health` permite que Docker y un balanceador verifiquen el estado del backend sin exponer detalles internos.
-
-## Entorno de producción
-
-No utilices el `.env` de desarrollo ni las cuentas de demostración. Crea las variables en el gestor de secretos de la plataforma o en un archivo protegido fuera del repositorio:
-
-```dotenv
-ROOT_PASSWORD=<contraseña-robusta-y-unica>
-MYSQL_DATABASE=sigtm_db
-MYSQL_USER=sigtm_app
-MYSQL_PASSWORD=<contraseña-robusta-y-unica>
-JWT_SECRET=<salida-de-openssl-rand--base64-48>
-MAIL_HOST=<servidor-smtp>
-MAIL_PORT=587
-MAIL_USERNAME=<cuenta-smtp>
-MAIL_PASSWORD=<secreto-smtp>
-FRONTEND_URL=https://app.ejemplo.com
-CORS_ALLOWED_ORIGINS=https://app.ejemplo.com
-MFA_REQUIRED_FOR_ADMIN=true
-MFA_ISSUER=SIGTM
-COOKIE_SECURE=true
-COOKIE_SAME_SITE=Strict
-SEED_DATA=false
-USE_APACHE_POI=true
+```powershell
+cd frontend
+npx playwright install chromium
+npm run test:e2e
 ```
 
-Pasos de despliegue:
+Resultados actuales:
 
-1. Configura DNS y un proxy inverso/TLS delante del contenedor frontend; expón HTTPS y redirige HTTP a HTTPS.
-2. Provisiona MySQL con backups, usuario de privilegios mínimos y una red privada; no expongas el puerto 3306 públicamente.
-3. Define las variables anteriores mediante secretos del proveedor. Genera `JWT_SECRET` con `openssl rand -base64 48` y nunca reutilices uno de desarrollo.
-4. Construye e inicia: `docker compose up -d --build`.
-5. Verifica que `SEED_DATA=false`, crea el administrador inicial mediante un proceso controlado y elimina cualquier cuenta de demostración existente.
-6. Expón públicamente solo el proxy HTTPS. Los puertos de MySQL, phpMyAdmin y el backend deben permanecer internos o protegidos por red/VPN.
+- Backend: **692/692**
+- Frontend: **108/108**
+- Playwright: **10/10** en escritorio y móvil
 
-`USE_APACHE_POI` debe tener el mismo valor en backend y frontend. Con Docker
-Compose se propaga automáticamente; tras cambiarlo ejecuta
-`docker compose up -d --build frontend backend`. El endpoint de Apache POI requiere el permiso
-`REPORTES:EXPORTAR` y obtiene las filas directamente de la base de datos.
+---
 
-En producción, configura HSTS en el proxy TLS y establece una política de copias de seguridad, monitorización de logs sin secretos y actualización periódica de imágenes y dependencias.
-
-## Estructura
+## Estructura del proyecto
 
 ```text
-.
-├── backend/                 # API Spring Boot
-│   └── src/main/java/.../
-│       ├── controller/      # Endpoints REST
-│       ├── service/         # Lógica de negocio
-│       ├── repository/      # Acceso a datos JPA
-│       ├── model/           # Entidades persistentes
-│       ├── security/        # JWT y configuración de seguridad
-│       └── config/          # Siembra de datos y configuración
-├── frontend/                # SPA React/Vite
-│   └── src/
-│       ├── pages/           # Vistas por módulo
-│       ├── components/      # Componentes reutilizables
-│       ├── services/        # Clientes de la API y exportaciones
-│       └── context/         # Tema, permisos y configuración
-├── docs/                    # Documentación técnica y estadísticas
-├── API.md                   # Endpoints, permisos y consumidores
-├── docker-compose.yml       # Entorno integrado
-└── .env.example             # Variables de ejemplo
+TallerAuto-Grupo6/
+├── backend/                  API REST Spring Boot
+│   ├── src/main/java/        controladores, servicios, modelos y seguridad
+│   ├── src/main/resources/   configuración y perfiles
+│   └── src/test/             pruebas JUnit/Mockito
+├── frontend/                 SPA React + Vite
+│   ├── src/componentes/      componentes compartidos y de interfaz
+│   ├── src/paginas/          módulos funcionales
+│   ├── src/servicios/        clientes HTTP
+│   ├── e2e/                  pruebas Playwright
+│   └── nginx.conf            configuración de producción
+├── scripts/                  utilidades de métricas
+├── docker-compose.postgres.yml
+├── .env.postgres.example
+├── API.md
+└── README.md
 ```
 
-## Documentación adicional
+---
 
-- [Referencia de la API](API.md): rutas, métodos, permisos y servicios que las consumen.
-- [Seguridad de la aplicación](README_seguridad.md): controles, evidencias y verificaciones operativas.
-- [Arquitectura y evaluación de prácticas](docs/ARQUITECTURA.md).
-- [Estadísticas de código](docs/ESTADISTICAS.md).
+## Documentación
 
-## Consideraciones de seguridad
+- [API REST](API.md)
+- [Configuración de Gmail](CONFIGURACION-CORREO-GMAIL.md)
+- Las auditorías y documentación interna se mantienen fuera del repositorio público (`docs/` local).
 
-- No uses en producción las credenciales iniciales ni secretos generados para desarrollo.
-- Define `CORS_ALLOWED_ORIGINS` con dominios explícitos; no se permite el comodín global.
-- Mantén las credenciales SMTP y los secretos fuera del repositorio (por ejemplo, en `.env` o en un gestor de secretos).
+---
+
+## Seguridad y producción
+
+Antes de desplegar:
+
+1. Cambiar contraseñas de las cuentas de siembra.
+2. Establecer `SEED_DATA=false`.
+3. Configurar un `JWT_SECRET` único y seguro.
+4. Activar HTTPS y `COOKIE_SECURE=true`.
+5. Configurar Gmail con App Password y `FRONTEND_URL` real.
+6. Restringir CORS al dominio de producción.
+7. Programar copias de seguridad de PostgreSQL.
+8. Revisar logs, auditoría y rotación de credenciales.
+9. Ejecutar `npm audit` y actualizar dependencias.
+10. Añadir migraciones Flyway para evolucionar el esquema sin `ddl-auto`.
+
+---
+
+## Composición del repositorio
+
+El proyecto mantiene una proporción equilibrada entre backend y frontend. La configuración `.gitattributes` excluye documentación, evidencias y artefactos generados del conteo de GitHub:
+
+- **Java:** 51,8%
+- **TypeScript/TSX:** 47,6%
+- **CSS/JS:** 0,6%
+
+---
+
+## Licencia y uso
+
+Proyecto académico/institucional SIGTM. Ajusta la licencia según las condiciones de entrega o publicación del repositorio.

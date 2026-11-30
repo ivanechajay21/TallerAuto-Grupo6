@@ -11,6 +11,7 @@ const Login = lazy(() => import('./paginas/Acceso'));
 const MfaAccess = lazy(() => import('./paginas/AccesoMfa'));
 const ForgotPassword = lazy(() => import('./paginas/RecuperarContrasena'));
 const ResetPassword = lazy(() => import('./paginas/RestablecerContrasena'));
+const VerifyAccount = lazy(() => import('./paginas/VerificarCuenta'));
 const Dashboard = lazy(() => import('./paginas/Panel'));
 const Customers = lazy(() => import('./paginas/Clientes'));
 const Vehicles = lazy(() => import('./paginas/Vehiculos'));
@@ -96,6 +97,14 @@ function App() {
           element={
             <PublicRoute>
               <ResetPassword />
+            </PublicRoute>
+          }
+        />
+        <Route
+          path="/verificar-cuenta"
+          element={
+            <PublicRoute>
+              <VerifyAccount />
             </PublicRoute>
           }
         />

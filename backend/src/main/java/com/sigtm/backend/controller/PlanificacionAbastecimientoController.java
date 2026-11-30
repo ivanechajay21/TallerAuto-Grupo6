@@ -1,5 +1,6 @@
 package com.sigtm.backend.controller;
 
+import com.sigtm.backend.dto.ActualizarPlanCompraRequest;
 import com.sigtm.backend.dto.ComprasResponses;
 import com.sigtm.backend.dto.CrearPlanCompraRequest;
 import com.sigtm.backend.dto.RegistrarPronosticoDemandaRequest;
@@ -25,6 +26,11 @@ public class PlanificacionAbastecimientoController {
     }
     @GetMapping("/pronosticos") @PreAuthorize("hasAuthority('COMPRAS:VER')")
     public ResponseEntity<List<ComprasResponses.PronosticoDemandaResponse>> pronosticos(@RequestParam String period) { return ResponseEntity.ok(service.listarPronosticosDto(period)); }
+    @DeleteMapping("/pronosticos/{id}") @PreAuthorize("hasAuthority('COMPRAS:EDITAR')")
+    public ResponseEntity<Void> eliminarPronostico(@PathVariable Long id) {
+        service.eliminarPronostico(id);
+        return ResponseEntity.noContent().build();
+    }
     @PostMapping("/planes/generar") @PreAuthorize("hasAuthority('COMPRAS:EDITAR')")
     public ResponseEntity<ComprasResponses.PlanCompraResponse> generar(@RequestParam String period, @RequestParam(required = false) String notes) { return ResponseEntity.ok(service.generarDesdePronosticosDto(period, notes)); }
     @PostMapping("/planes") @PreAuthorize("hasAuthority('COMPRAS:EDITAR')")
@@ -33,6 +39,16 @@ public class PlanificacionAbastecimientoController {
     public ResponseEntity<List<ComprasResponses.PlanCompraResponse>> listar() { return ResponseEntity.ok(service.listarPlanesDto()); }
     @GetMapping("/planes/{id}") @PreAuthorize("hasAuthority('COMPRAS:VER')")
     public ResponseEntity<ComprasResponses.PlanCompraResponse> obtener(@PathVariable Long id) { return ResponseEntity.ok(service.obtenerPlanDto(id)); }
+    @PutMapping("/planes/{id}") @PreAuthorize("hasAuthority('COMPRAS:EDITAR')")
+    public ResponseEntity<ComprasResponses.PlanCompraResponse> actualizar(@PathVariable Long id,
+            @Valid @RequestBody ActualizarPlanCompraRequest request) {
+        return ResponseEntity.ok(service.actualizarPlanDto(id, request));
+    }
+    @DeleteMapping("/planes/{id}") @PreAuthorize("hasAuthority('COMPRAS:EDITAR')")
+    public ResponseEntity<Void> eliminar(@PathVariable Long id) {
+        service.eliminarPlan(id);
+        return ResponseEntity.noContent().build();
+    }
     @PostMapping("/planes/{id}/convertir-solicitud") @PreAuthorize("hasAuthority('COMPRAS:APROBAR')")
     public ResponseEntity<ComprasResponses.SolicitudCompraResponse> convertir(@PathVariable Long id) { return ResponseEntity.ok(service.convertirEnSolicitudDto(id)); }
 }

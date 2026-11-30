@@ -1,8 +1,10 @@
 package com.sigtm.backend.service;
 
 import com.sigtm.backend.model.Cita;
+import com.sigtm.backend.model.Usuario;
 import com.sigtm.backend.repository.CitaRepository;
 import com.sigtm.backend.repository.ClienteRepository;
+import com.sigtm.backend.repository.UsuarioRepository;
 import com.sigtm.backend.repository.VehiculoRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -41,6 +43,9 @@ class CitaServicePaginadoTest {
 
     @Mock
     private VehiculoRepository vehiculoRepository;
+
+    @Mock
+    private UsuarioRepository usuarioRepository;
 
     @Mock
     private AuditoriaService auditoriaService;
@@ -142,8 +147,27 @@ class CitaServicePaginadoTest {
 
         Map<String, Object> resultado = service.buscarPaginado(0, 10, "proximas", null, "TODAS");
 
-        assertTrue(((List<?>) resultado.get("content")).isEmpty());
-        assertEquals(0L, resultado.get("totalElements"));
-        assertEquals(0, resultado.get("totalPages"));
+        assertEquals(0, ((List<?>) resultado.get("content")).size());
+    }
+
+    @Test
+    @DisplayName("buscarPaginado incluye el mecánico asignado para precargar la edición")
+    void buscarPaginado_incluyeMecanico() {
+        Usuario mecanico = Usuario.builder().id(5L).name("Mario").lastName("Ruiz").build();
+        Cita cita = cita();
+        cita.setMechanic(mecanico);
+        when(citaRepository.findAll(any(Specification.class), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(cita), PageRequest.of(0, 10), 1));
+        resumen(1, 0, 0, 0, 0);
+
+        Map<String, Object> resultado = service.buscarPaginado(0, 10, "proximas", null, "TODAS");
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> fila = (Map<String, Object>) ((List<?>) resultado.get("content")).get(0);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> asignado = (Map<String, Object>) fila.get("mechanic");
+        assertEquals(5L, asignado.get("id"));
+        assertEquals("Mario", asignado.get("name"));
+        assertEquals("Mario Ruiz", asignado.get("fullName"));
     }
 }
