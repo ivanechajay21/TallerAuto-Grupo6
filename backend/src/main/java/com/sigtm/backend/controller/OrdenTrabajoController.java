@@ -20,10 +20,10 @@ import java.util.Map;
  * Endpoints de las órdenes de trabajo y de sus ítems.
  *
  * <p>El acceso se controla con los permisos de los módulos {@code ORDENES}
- * ({@code ORDENES:VER}, {@code ORDENES:CREAR}, {@code ORDENES:EDITAR} y
- * {@code ORDENES:CAMBIAR_ESTADO}), {@code ITEMS} ({@code ITEMS:CREAR},
- * {@code ITEMS:EDITAR}, {@code ITEMS:ELIMINAR} y {@code ITEMS:CAMBIAR_ESTADO}) y
- * {@code MI_TRABAJO} ({@code MI_TRABAJO:VER} y
+ * ({@code ORDENES:VER}, {@code ORDENES:CREAR}, {@code ORDENES:EDITAR},
+ * {@code ORDENES:CAMBIAR_ESTADO} y {@code ORDENES:ELIMINAR}), {@code ITEMS}
+ * ({@code ITEMS:CREAR}, {@code ITEMS:EDITAR}, {@code ITEMS:ELIMINAR} y
+ * {@code ITEMS:CAMBIAR_ESTADO}) y {@code MI_TRABAJO} ({@code MI_TRABAJO:VER} y
  * {@code MI_TRABAJO:CAMBIAR_ESTADO}). El mecánico opera únicamente desde su
  * pantalla "Mi trabajo", sin el módulo Órdenes.</p>
  */
@@ -159,14 +159,21 @@ public class OrdenTrabajoController {
      * Cambia el estado de una orden de trabajo.
      *
      * <p>Exige {@code ORDENES:CAMBIAR_ESTADO}. El estado viaja como parámetro
-     * {@code status} y se guarda tal cual, sin validación de la tabla de estados; el
-     * cambio queda auditado y, si la orden queda finalizada o lista para entrega, se
-     * notifica a los roles responsables.</p>
+     * {@code status}, se normaliza a mayúsculas y se valida contra la máquina de estados:
+     * {@code RECIBIDO → EN_DIAGNOSTICO → DIAGNOSTICO_REALIZADO → PENDIENTE_APROBACION →
+     * EN_REPARACION → LISTO_PARA_ENTREGA → FINALIZADO}, con pausa/reanudación entre
+     * {@code EN_REPARACION} y {@code PAUSADO}. {@code FINALIZADO}, {@code ENTREGADO}
+     * (heredado) y {@code ANULADA} son terminales; una transición no permitida responde 400.
+     * Enviar {@code ANULADA} delega en la anulación con devolución de stock. Al quedar en
+     * {@code FINALIZADO} o {@code ENTREGADO} se sincroniza la recepción enlazada a
+     * {@code ENTREGADO}; el cambio queda auditado y los hitos notifican a los roles
+     * responsables.</p>
      *
      * @param id     identificador de la orden
      * @param status nuevo estado de la orden
      * @return la orden con el estado actualizado (200)
      * @throws com.sigtm.backend.exception.ResourceNotFoundException si la orden no existe
+     * @throws IllegalArgumentException si el estado es desconocido o la transición no está permitida
      */
     @PatchMapping("/{id}/estado")
     @PreAuthorize("hasAuthority('ORDENES:CAMBIAR_ESTADO')")
@@ -174,6 +181,26 @@ public class OrdenTrabajoController {
             @PathVariable Long id,
             @RequestParam String status) {
         return ResponseEntity.ok(ordenTrabajoService.actualizarEstado(id, status));
+    }
+
+    /**
+     * Anula una orden de trabajo y devuelve sus repuestos al inventario.
+     *
+     * <p>Exige {@code ORDENES:ELIMINAR}. No se pueden anular órdenes finalizadas,
+     * entregadas o ya anuladas (400) ni órdenes con factura emitida (409). La
+     * recepción y la cita de origen, si existen, se liberan; el cambio queda
+     * auditado.</p>
+     *
+     * @param id identificador de la orden
+     * @return la orden en estado {@code ANULADA} (200)
+     * @throws com.sigtm.backend.exception.ResourceNotFoundException si la orden no existe
+     * @throws IllegalArgumentException si el estado actual no permite anular
+     * @throws com.sigtm.backend.exception.DuplicateResourceException si la orden ya fue facturada
+     */
+    @PatchMapping("/{id}/anular")
+    @PreAuthorize("hasAuthority('ORDENES:ELIMINAR')")
+    public ResponseEntity<Map<String, Object>> anularOrdenTrabajo(@PathVariable Long id) {
+        return ResponseEntity.ok(ordenTrabajoService.anularOrdenTrabajo(id));
     }
 
     /**
@@ -203,8 +230,10 @@ public class OrdenTrabajoController {
      *
      * <p>Exige {@code ITEMS:CREAR}. Hay que indicar un servicio o un producto, pero
      * no ambos; la cantidad debe ser mayor a 0. Si se trata de un repuesto se
-     * descuenta del inventario y no puede estar inactivo. Un identificador
-     * inexistente de orden, servicio, producto o mecánico produce 404.</p>
+     * descuenta del inventario y no puede estar inactivo. No se permite agregar ítems a
+     * una orden finalizada, entregada o anulada (400) ni a una orden con factura emitida
+     * (409). Un identificador inexistente de orden, servicio, producto o mecánico produce
+     * 404.</p>
      *
      * @param workOrderId      identificador de la orden
      * @param serviceCatalogId servicio del catálogo a agregar; opcional
@@ -232,7 +261,8 @@ public class OrdenTrabajoController {
      * <p>Exige {@code ITEMS:EDITAR}. Permite cambiar el servicio, el repuesto, el
      * mecánico asignado, la cantidad, el precio y las observaciones; el stock se
      * reajusta automáticamente. No se puede indicar servicio y producto a la vez, la
-     * cantidad debe ser mayor a 0 y el repuesto no puede estar inactivo.</p>
+     * cantidad debe ser mayor a 0 y el repuesto no puede estar inactivo. El detalle de una
+     * orden finalizada, entregada o anulada responde 400 y el de una orden facturada 409.</p>
      *
      * @param itemId           identificador del ítem
      * @param serviceCatalogId servicio del catálogo; opcional
@@ -258,11 +288,15 @@ public class OrdenTrabajoController {
      * Elimina un ítem de una orden de trabajo.
      *
      * <p>Exige {@code ITEMS:ELIMINAR}. Si el ítem usaba un repuesto, su cantidad se
-     * devuelve al inventario. Un identificador inexistente produce 404.</p>
+     * devuelve al inventario una sola vez. No se permite eliminar ítems de una orden
+     * finalizada, entregada o anulada (400) ni de una orden facturada (409). Un
+     * identificador inexistente produce 404.</p>
      *
      * @param itemId identificador del ítem a eliminar
      * @return respuesta sin cuerpo (204)
      * @throws com.sigtm.backend.exception.ResourceNotFoundException si el ítem no existe
+     * @throws IllegalArgumentException si la orden está cerrada
+     * @throws com.sigtm.backend.exception.DuplicateResourceException si la orden ya fue facturada
      */
     @DeleteMapping("/detalles/{itemId}")
     @PreAuthorize("hasAuthority('ITEMS:ELIMINAR')")
@@ -274,9 +308,11 @@ public class OrdenTrabajoController {
     /**
      * Cambia el estado de un ítem de la orden.
      *
-     * <p>Exige {@code ITEMS:CAMBIAR_ESTADO} o {@code MI_TRABAJO:CAMBIAR_ESTADO}. Al
-     * pasar a {@code IN_PROGRESS} se registra la fecha de inicio y al pasar a
-     * {@code COMPLETED} la de fin; el cambio queda auditado.</p>
+     * <p>Exige {@code ITEMS:CAMBIAR_ESTADO} o {@code MI_TRABAJO:CAMBIAR_ESTADO}. El estado
+     * se normaliza a mayúsculas y respeta la máquina de ítems: {@code PENDING → IN_PROGRESS},
+     * {@code IN_PROGRESS → PENDING} (pausa) e {@code IN_PROGRESS → COMPLETED}. Al pasar a
+     * {@code IN_PROGRESS} se registra la fecha de inicio y al pasar a {@code COMPLETED} la de
+     * fin; {@code COMPLETED} es terminal y cualquier transición inválida responde 400.</p>
      *
      * @param itemId identificador del ítem
      * @param status nuevo estado del ítem

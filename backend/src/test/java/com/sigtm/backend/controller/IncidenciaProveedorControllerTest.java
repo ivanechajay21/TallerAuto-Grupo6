@@ -1,6 +1,7 @@
 package com.sigtm.backend.controller;
 
 import com.sigtm.backend.dto.ComprasResponses;
+import com.sigtm.backend.exception.ResourceNotFoundException;
 import com.sigtm.backend.service.IncidenciaProveedorService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -16,10 +17,12 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.List;
 
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -80,5 +83,30 @@ class IncidenciaProveedorControllerTest {
                 .andExpect(status().isForbidden());
 
         verify(service, never()).resolverDto(5L, "x");
+    }
+
+    @Test
+    @DisplayName("DELETE /api/incidencias-proveedor/{id} devuelve 204")
+    @WithMockUser(authorities = "COMPRAS:EDITAR")
+    void eliminar_ok() throws Exception {
+        mockMvc.perform(delete("/api/incidencias-proveedor/5")).andExpect(status().isNoContent());
+        verify(service).eliminar(5L);
+    }
+
+    @Test
+    @DisplayName("DELETE /api/incidencias-proveedor/{id} sin permiso devuelve 403")
+    @WithMockUser(authorities = "COMPRAS:VER")
+    void eliminar_sinPermiso_403() throws Exception {
+        mockMvc.perform(delete("/api/incidencias-proveedor/5")).andExpect(status().isForbidden());
+        verify(service, never()).eliminar(5L);
+    }
+
+    @Test
+    @DisplayName("DELETE /api/incidencias-proveedor/{id} inexistente devuelve 404")
+    @WithMockUser(authorities = "COMPRAS:EDITAR")
+    void eliminar_inexistente_404() throws Exception {
+        doThrow(new ResourceNotFoundException("Incidencia no encontrada")).when(service).eliminar(99L);
+
+        mockMvc.perform(delete("/api/incidencias-proveedor/99")).andExpect(status().isNotFound());
     }
 }

@@ -6,6 +6,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -27,8 +28,13 @@ public class CitaRecordatorioService {
 
     /**
      * Recorre las citas de mañana y notifica a recepción, gerencia y administración.
+     *
+     * <p>Se ejecuta dentro de una transacción de solo lectura para que las
+     * asociaciones {@code customer} y {@code vehicle} —cargadas con
+     * {@code @EntityGraph}— estén disponibles al componer el mensaje.</p>
      */
     @Scheduled(cron = "0 0 8 * * *")
+    @Transactional(readOnly = true)
     public void enviarRecordatorios() {
         LocalDate manana = LocalDate.now().plusDays(1);
         List<Cita> citas = citaRepository.findByAppointmentDate(manana);

@@ -18,6 +18,7 @@ import java.util.List;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -43,7 +44,7 @@ class NotificacionControllerTest {
 
     @Test
     @DisplayName("GET /api/notificaciones devuelve 200")
-    @WithMockUser
+    @WithMockUser(authorities = "NOTIFICACIONES:VER")
     void listar_ok() throws Exception {
         when(notificacionService.obtenerMias(any())).thenReturn(List.of());
 
@@ -51,8 +52,16 @@ class NotificacionControllerTest {
     }
 
     @Test
+    @DisplayName("GET /api/notificaciones sin NOTIFICACIONES:VER devuelve 403")
+    @WithMockUser(authorities = "CLIENTES:VER")
+    void listar_sinPermiso_403() throws Exception {
+        mockMvc.perform(get("/api/notificaciones")).andExpect(status().isForbidden());
+        verify(notificacionService, never()).obtenerMias(any());
+    }
+
+    @Test
     @DisplayName("GET /api/notificaciones/no-leidas devuelve el contador")
-    @WithMockUser
+    @WithMockUser(authorities = "NOTIFICACIONES:VER")
     void noLeidas_ok() throws Exception {
         when(notificacionService.obtenerNoLeidas(any())).thenReturn(4L);
 
@@ -63,7 +72,7 @@ class NotificacionControllerTest {
 
     @Test
     @DisplayName("PATCH /api/notificaciones/{id}/leida devuelve 200")
-    @WithMockUser
+    @WithMockUser(authorities = "NOTIFICACIONES:VER")
     void marcarLeida_ok() throws Exception {
         when(notificacionService.marcarComoLeida(any(), any())).thenReturn(mock(Notificacion.class));
 
@@ -73,7 +82,7 @@ class NotificacionControllerTest {
 
     @Test
     @DisplayName("PATCH /api/notificaciones/leer-todas confirma la operación")
-    @WithMockUser
+    @WithMockUser(authorities = "NOTIFICACIONES:VER")
     void marcarTodas_ok() throws Exception {
         mockMvc.perform(patch("/api/notificaciones/leer-todas"))
                 .andExpect(status().isOk())

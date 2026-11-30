@@ -1,4 +1,4 @@
-﻿import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Plus,
@@ -30,6 +30,7 @@ import {
   UserRound,
   Clock3,
   ChevronRight,
+  Ban,
 } from 'lucide-react';
 import {
   getPaginatedWorkOrders,
@@ -41,6 +42,7 @@ import {
   deleteWorkOrderItem,
   updateItemStatus,
   getServicesCatalog,
+  annulWorkOrder,
 } from '../servicios/ordenesTrabajoServicio';
 import type { WorkOrder, WorkOrderItem, WorkOrderSummary } from '../servicios/ordenesTrabajoServicio';
 import { getMechanics } from '../servicios/usuariosServicio';
@@ -65,8 +67,35 @@ const NEXT_STATUS: Record<string, { next?: string; label: string }> = {
   EN_REPARACION: { next: 'LISTO_PARA_ENTREGA', label: 'Listo para entrega' },
   LISTO_PARA_ENTREGA: { next: 'FINALIZADO', label: 'Finalizar (entregar)' },
   PAUSADO: { next: 'EN_REPARACION', label: 'Reanudar reparación' },
+  ENTREGADO: { label: 'Orden entregada' },
   FINALIZADO: { label: 'Orden cerrada' },
+  ANULADA: { label: 'Orden anulada' },
 };
+
+/**
+ * Matriz de transiciones permitidas en el tablero, espejo de la validación del backend.
+ * Sirve para que el drag & drop no intente movimientos fuera de la máquina de estados.
+ */
+const ORDER_TRANSITIONS: Record<string, string[]> = {
+  RECIBIDO: ['EN_DIAGNOSTICO'],
+  EN_DIAGNOSTICO: ['DIAGNOSTICO_REALIZADO'],
+  DIAGNOSTICO_REALIZADO: ['PENDIENTE_APROBACION'],
+  PENDIENTE_APROBACION: ['EN_REPARACION'],
+  EN_REPARACION: ['LISTO_PARA_ENTREGA', 'PAUSADO'],
+  PAUSADO: ['EN_REPARACION'],
+  LISTO_PARA_ENTREGA: ['FINALIZADO'],
+  FINALIZADO: [],
+  ENTREGADO: [],
+  ANULADA: [],
+};
+
+function canTransitionOrder(from?: string, to?: string) {
+  if (!from || !to) return false;
+  return (ORDER_TRANSITIONS[from.trim().toUpperCase()] || []).includes(to.trim().toUpperCase());
+}
+
+/** Estados desde los que se puede pausar o reanudar la reparación. */
+const PAUSABLE_STATUSES = ['EN_REPARACION', 'PAUSADO'];
 
 const STATUS_LABELS: Record<string, string> = {
   RECIBIDO: 'Recibido',
@@ -77,18 +106,29 @@ const STATUS_LABELS: Record<string, string> = {
   PAUSADO: 'Pausado',
   LISTO_PARA_ENTREGA: 'Listo para entrega',
   FINALIZADO: 'Finalizado',
+  ENTREGADO: 'Entregado',
+  ANULADA: 'Anulada',
 };
 
 const STATUS_CLS: Record<string, string> = {
   RECIBIDO: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300',
-  EN_DIAGNOSTICO: 'bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300',
-  DIAGNOSTICO_REALIZADO: 'bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300',
+  EN_DIAGNOSTICO: 'bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300',
+  DIAGNOSTICO_REALIZADO: 'bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300',
   PENDIENTE_APROBACION: 'bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300',
   EN_REPARACION: 'bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300',
   PAUSADO: 'bg-orange-50 text-orange-700 dark:bg-orange-500/15 dark:text-orange-300',
   LISTO_PARA_ENTREGA: 'bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300',
   FINALIZADO: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300',
+  ENTREGADO: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300',
+  ANULADA: 'bg-red-50 text-red-700 dark:bg-red-500/15 dark:text-red-300',
 };
+
+/** Estados en los que la orden ya no puede anularse. */
+const NON_ANNULLABLE_STATUSES = ['FINALIZADO', 'ENTREGADO', 'ANULADA'];
+
+function canAnnulStatus(status?: string) {
+  return !NON_ANNULLABLE_STATUSES.includes((status || '').trim().toUpperCase());
+}
 
 const PRIORITY_META: Record<string, { label: string; cls: string }> = {
   URGENTE: { label: 'Urgente', cls: 'bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-400' },
@@ -133,9 +173,9 @@ const COLUMNS: {
     statuses: ['EN_DIAGNOSTICO', 'DIAGNOSTICO_REALIZADO', 'PENDIENTE_APROBACION'],
     dropStatus: 'EN_DIAGNOSTICO',
     icon: ClipboardList,
-    headerCls: 'text-indigo-700 dark:text-indigo-300 bg-indigo-100/80 dark:bg-indigo-500/20',
-    bgCls: 'bg-indigo-50/40 dark:bg-indigo-500/10',
-    accent: 'bg-indigo-500',
+    headerCls: 'text-blue-700 dark:text-blue-300 bg-blue-100/80 dark:bg-blue-500/20',
+    bgCls: 'bg-blue-50/40 dark:bg-blue-500/10',
+    accent: 'bg-blue-500',
   },
   {
     title: 'En reparación',
@@ -202,6 +242,12 @@ function daysInWorkshop(order: WorkOrder) {
 
 function orderMechanics(order: WorkOrder) {
   const names = new Map<number, string>();
+  if (order.mechanic?.id) {
+    names.set(
+      order.mechanic.id,
+      `${order.mechanic.name} ${order.mechanic.lastName}`.trim()
+    );
+  }
   (order.items || []).forEach((item) => {
     if (item.mechanic?.id) {
       names.set(item.mechanic.id, `${item.mechanic.name} ${item.mechanic.lastName}`.trim());
@@ -211,7 +257,8 @@ function orderMechanics(order: WorkOrder) {
 }
 
 function isStale(order: WorkOrder) {
-  return order.status !== 'FINALIZADO' && daysInWorkshop(order) >= 7;
+  const status = (order.status || '').toUpperCase();
+  return status !== 'FINALIZADO' && status !== 'ENTREGADO' && status !== 'ANULADA' && daysInWorkshop(order) >= 7;
 }
 
 interface EditForm {
@@ -242,6 +289,7 @@ export default function WorkOrders() {
   const canChangeItemStatus = hasPermission('ITEMS:CAMBIAR_ESTADO');
   const canChangeOrderStatus = hasPermission('ORDENES:CAMBIAR_ESTADO');
   const canEditOrder = hasPermission('ORDENES:EDITAR');
+  const canAnnulOrder = hasPermission('ORDENES:ELIMINAR');
   const [orders, setOrders] = useState<WorkOrder[]>([]);
   const [summary, setSummary] = useState<WorkOrderSummary>(EMPTY_SUMMARY);
   const [page, setPage] = useState(1);
@@ -284,6 +332,8 @@ export default function WorkOrders() {
   const [editingItem, setEditingItem] = useState<WorkOrderItem | null>(null);
   const [deletingItem, setDeletingItem] = useState<number | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<WorkOrderItem | null>(null);
+  const [annulTarget, setAnnulTarget] = useState<WorkOrder | null>(null);
+  const [annulling, setAnnulling] = useState(false);
 
   const fetchOrders = async () => {
     setLoading(true);
@@ -401,6 +451,7 @@ export default function WorkOrders() {
     try {
       const updated = await updateWorkOrderStatus(order.id!, target);
       setOrders((prev) => prev.map((o) => (o.id === order.id ? updated : o)));
+      setSelected((current) => (current?.id === updated.id ? updated : current));
       void fetchOrders();
       toast.success('Orden actualizada', `${order.orderNumber} → ${STATUS_LABELS[target] || target}`);
     } catch (err: any) {
@@ -416,6 +467,7 @@ export default function WorkOrders() {
     try {
       const updated = await updateWorkOrderStatus(order.id!, target);
       setOrders((prev) => prev.map((o) => (o.id === order.id ? updated : o)));
+      setSelected((current) => (current?.id === updated.id ? updated : current));
       void fetchOrders();
       toast.info('Orden actualizada', `${order.orderNumber} → ${STATUS_LABELS[target] || target}`);
     } catch (err: any) {
@@ -427,6 +479,18 @@ export default function WorkOrders() {
 
   const moveToColumn = async (order: WorkOrder, target: string) => {
     if (!canChangeOrderStatus || !order.id || order.status === target) return;
+    const sourceColumn = COLUMNS.find((column) => column.statuses.includes(order.status));
+    const targetColumn = COLUMNS.find((column) => column.dropStatus === target);
+    if (sourceColumn && targetColumn && sourceColumn.title === targetColumn.title) return;
+    if (!canTransitionOrder(order.status, target)) {
+      toast.error(
+        'Transición no permitida',
+        `No se puede pasar ${order.orderNumber} de "${STATUS_LABELS[order.status] || order.status}" a "${STATUS_LABELS[target] || target}".`
+      );
+      setDraggedId(null);
+      setDragOverColumn(null);
+      return;
+    }
     setMovingId(order.id);
     try {
       const updated = await updateWorkOrderStatus(order.id, target);
@@ -467,6 +531,7 @@ export default function WorkOrders() {
     setSelected(null);
     setEdit(null);
     setDeleteTarget(null);
+    setAnnulTarget(null);
   };
 
   const saveOrder = async () => {
@@ -594,6 +659,26 @@ export default function WorkOrders() {
     }
   };
 
+  const confirmAnnulOrder = async () => {
+    if (!annulTarget?.id) return;
+    setAnnulling(true);
+    try {
+      const updated = await annulWorkOrder(annulTarget.id);
+      setOrders((prev) => prev.map((o) => (o.id === updated.id ? updated : o)));
+      if (selected?.id === updated.id) setSelected(updated);
+      setAnnulTarget(null);
+      toast.success(
+        'Orden anulada',
+        `${updated.orderNumber} fue anulada y sus repuestos se devolvieron al inventario.`
+      );
+      void fetchOrders();
+    } catch (err: any) {
+      toast.error('No se pudo anular', err?.response?.data?.message || 'No se pudo anular la orden.');
+    } finally {
+      setAnnulling(false);
+    }
+  };
+
   const changeItemStatus = async (item: WorkOrderItem, status: string) => {
     setItemBusy(item.id);
     try {
@@ -652,7 +737,7 @@ export default function WorkOrders() {
           </>
         )}
         meta={(
-          <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
+          <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
             {stats.active} activas
           </span>
         )}
@@ -710,7 +795,7 @@ export default function WorkOrders() {
             >
               {tab.label}
               <span className={cn(
-                'rounded-full px-1.5 py-0.5 text-[10px] font-bold',
+                'rounded-full px-1.5 py-0.5 text-[11px] font-bold',
                 activeTab === tab.value ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
               )}>
                 {tab.count}
@@ -798,7 +883,7 @@ export default function WorkOrders() {
           >
             <SlidersHorizontal size={15} /> Filtros
             {activeFilterCount > 0 && (
-              <span className="rounded-full bg-blue-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
+              <span className="rounded-full bg-blue-600 px-1.5 py-0.5 text-[11px] font-bold text-white">
                 {activeFilterCount}
               </span>
             )}
@@ -911,7 +996,7 @@ export default function WorkOrders() {
               )}
             >
               <col.icon size={14} /> {col.title}
-              <span className={cn('rounded-full px-1.5 py-0.5 text-[10px]',
+              <span className={cn('rounded-full px-1.5 py-0.5 text-[11px]',
                 mobileColumn === col.title ? 'bg-white/20' : 'bg-slate-100 dark:bg-slate-800')}>
                 {count}
               </span>
@@ -962,7 +1047,7 @@ export default function WorkOrders() {
                       </div>
                       <div className="min-w-0 flex-1">
                         <h2 className="truncate text-sm font-bold">{col.title}</h2>
-                        <p className="text-[10px] font-medium opacity-70">
+                        <p className="text-[11px] font-medium opacity-70">
                           {colOrders.length} {colOrders.length === 1 ? 'orden' : 'órdenes'}
                         </p>
                       </div>
@@ -977,7 +1062,7 @@ export default function WorkOrders() {
                       <div className="flex min-h-[150px] flex-col items-center justify-center rounded-xl border border-dashed border-slate-300/80 bg-white/40 px-4 py-8 text-center dark:border-slate-600 dark:bg-slate-900/20">
                         <col.icon size={24} className="text-slate-300 dark:text-slate-600" />
                         <p className="mt-2 text-xs font-semibold text-slate-400 dark:text-slate-500">Sin órdenes</p>
-                        <p className="mt-1 text-[10px] text-slate-400 dark:text-slate-500">
+                        <p className="mt-1 text-[11px] text-slate-400 dark:text-slate-500">
                           {canChangeOrderStatus ? 'Arrastra una orden aquí' : 'No hay órdenes en esta etapa'}
                         </p>
                       </div>
@@ -1004,7 +1089,10 @@ export default function WorkOrders() {
                           onDragEnd={() => { setDraggedId(null); setDragOverColumn(null); }}
                           onClick={() => void openDetail(order.id!)}
                           className={cn(
-                            'group cursor-pointer rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition-all hover:-translate-y-0.5 hover:border-blue-200 hover:shadow-md dark:border-slate-700 dark:bg-slate-900 dark:hover:border-blue-500/40',
+                            'group cursor-pointer rounded-xl border bg-white p-4 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md dark:bg-slate-900',
+                            order.appointmentId
+                              ? 'border-blue-400 ring-1 ring-blue-200/70 hover:border-blue-500 dark:border-blue-500 dark:ring-blue-500/20 dark:hover:border-blue-400'
+                              : 'border-slate-200 hover:border-blue-200 dark:border-slate-700 dark:hover:border-blue-500/40',
                             paused && 'border-dashed',
                             draggedId === order.id && 'opacity-40',
                             movingId === order.id && 'pointer-events-none opacity-60'
@@ -1016,19 +1104,35 @@ export default function WorkOrders() {
                                 <GripVertical size={13} className="shrink-0 cursor-grab text-slate-300 dark:text-slate-600" />
                               )}
                               <span className="truncate font-mono text-[11px] font-bold text-slate-500 dark:text-slate-400">{order.orderNumber}</span>
+                              {order.appointmentId && (
+                                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-blue-50 px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-blue-700 dark:bg-blue-500/15 dark:text-blue-300">
+                                  <Calendar size={9} /> Desde cita
+                                </span>
+                              )}
                             </div>
-                            {canChangeOrderStatus && order.status !== 'FINALIZADO' && (
-                              <button
-                                onClick={(e) => { e.stopPropagation(); void togglePause(order); }}
-                                className={cn('flex h-7 w-7 items-center justify-center rounded-lg transition',
-                                  paused
-                                    ? 'bg-blue-50 text-blue-600 hover:bg-blue-100 dark:bg-blue-500/20 dark:text-blue-300'
-                                    : 'bg-slate-100 text-slate-400 hover:bg-slate-200 hover:text-slate-600 dark:bg-slate-800 dark:text-slate-500')}
-                                title={paused ? 'Reanudar' : 'Pausar'}
-                              >
-                                {movingId === order.id ? <Spinner /> : paused ? <Play size={13} /> : <Pause size={13} />}
-                              </button>
-                            )}
+                            <div className="flex items-center gap-1">
+                              {canChangeOrderStatus && PAUSABLE_STATUSES.includes(order.status) && (
+                                <button
+                                  onClick={(e) => { e.stopPropagation(); void togglePause(order); }}
+                                  className={cn('flex h-7 w-7 items-center justify-center rounded-lg transition',
+                                    paused
+                                      ? 'bg-blue-50 text-blue-600 hover:bg-blue-100 dark:bg-blue-500/20 dark:text-blue-300'
+                                      : 'bg-slate-100 text-slate-400 hover:bg-slate-200 hover:text-slate-600 dark:bg-slate-800 dark:text-slate-500')}
+                                  title={paused ? 'Reanudar' : 'Pausar'}
+                                >
+                                  {movingId === order.id ? <Spinner /> : paused ? <Play size={13} /> : <Pause size={13} />}
+                                </button>
+                              )}
+                              {canAnnulOrder && canAnnulStatus(order.status) && (
+                                <button
+                                  onClick={(e) => { e.stopPropagation(); setAnnulTarget(order); }}
+                                  className="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-100 text-slate-400 transition hover:bg-red-100 hover:text-red-600 dark:bg-slate-800 dark:text-slate-500 dark:hover:bg-red-500/20 dark:hover:text-red-300"
+                                  title="Anular orden"
+                                >
+                                  <Ban size={13} />
+                                </button>
+                              )}
+                            </div>
                           </div>
 
                           <div className="flex items-start gap-2">
@@ -1047,13 +1151,13 @@ export default function WorkOrders() {
                           </div>
 
                           <div className="mt-3 flex items-center gap-2">
-                            <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-blue-50 text-[10px] font-bold text-blue-600 dark:bg-blue-500/15 dark:text-blue-300">
+                            <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-blue-50 text-[11px] font-bold text-blue-600 dark:bg-blue-500/15 dark:text-blue-300">
                               {customerName.charAt(0).toUpperCase()}
                             </div>
                             <p className="truncate text-xs text-slate-500 dark:text-slate-400">{customerName}</p>
                           </div>
 
-                          <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[10px] text-slate-500 dark:text-slate-400">
+                          <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400">
                             {mechanics.length > 0 ? (
                               <span className="flex min-w-0 items-center gap-1">
                                 <UserRound size={11} className="shrink-0 text-slate-400" />
@@ -1075,14 +1179,14 @@ export default function WorkOrders() {
                           </div>
 
                           <div className="mt-3 flex flex-wrap items-center gap-1.5">
-                            <span className={cn('rounded-full px-2 py-0.5 text-[10px] font-semibold', prio.cls)}>{prio.label}</span>
+                            <span className={cn('rounded-full px-2 py-0.5 text-[11px] font-semibold', prio.cls)}>{prio.label}</span>
                             {itemCount > 0 && (
-                              <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-600 dark:bg-blue-500/15 dark:text-blue-300">
+                              <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-600 dark:bg-blue-500/15 dark:text-blue-300">
                                 {itemCount} {itemCount === 1 ? 'ítem' : 'ítems'}
                               </span>
                             )}
                             {order.currentMileage != null && (
-                              <span className="flex items-center gap-1 rounded-full bg-slate-50 px-2 py-0.5 text-[10px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                              <span className="flex items-center gap-1 rounded-full bg-slate-50 px-2 py-0.5 text-[11px] font-medium tabular-nums text-slate-600 dark:bg-slate-800 dark:text-slate-300">
                                 <Gauge size={10} /> {order.currentMileage.toLocaleString('es-PE')} km
                               </span>
                             )}
@@ -1090,7 +1194,7 @@ export default function WorkOrders() {
 
                           {itemCount > 0 && (
                             <div className="mt-3">
-                              <div className="flex items-center justify-between text-[10px] text-slate-400">
+                              <div className="flex items-center justify-between text-[11px] tabular-nums text-slate-400">
                                 <span>{completedItems}/{itemCount} ítems completados</span>
                                 <span>{itemProgress}%</span>
                               </div>
@@ -1138,15 +1242,15 @@ export default function WorkOrders() {
               <table className="min-w-[940px] w-full divide-y divide-slate-200 text-sm dark:divide-slate-700">
                 <thead className="bg-slate-50 dark:bg-slate-800/60">
                   <tr>
-                    <th className="px-4 py-3 text-left text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">OT</th>
-                    <th className="px-4 py-3 text-left text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Cliente / Vehículo</th>
-                    <th className="px-4 py-3 text-left text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Prioridad</th>
-                    <th className="px-4 py-3 text-left text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Estado</th>
-                    <th className="hidden px-4 py-3 text-left text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 lg:table-cell">Mecánico</th>
-                    <th className="hidden px-4 py-3 text-left text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 md:table-cell">Días</th>
-                    <th className="hidden px-4 py-3 text-left text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 xl:table-cell">Ítems</th>
-                    <th className="px-4 py-3 text-right text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Total</th>
-                    <th className="w-10 px-2 py-3" />
+                    <th scope="col" className="px-4 py-3 text-left text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500 dark:text-slate-400">OT</th>
+                    <th scope="col" className="px-4 py-3 text-left text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500 dark:text-slate-400">Cliente / Vehículo</th>
+                    <th scope="col" className="px-4 py-3 text-left text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500 dark:text-slate-400">Prioridad</th>
+                    <th scope="col" className="px-4 py-3 text-left text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500 dark:text-slate-400">Estado</th>
+                    <th scope="col" className="hidden px-4 py-3 text-left text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500 dark:text-slate-400 lg:table-cell">Mecánico</th>
+                    <th scope="col" className="hidden px-4 py-3 text-right text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500 dark:text-slate-400 md:table-cell">Días</th>
+                    <th scope="col" className="hidden px-4 py-3 text-right text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500 dark:text-slate-400 xl:table-cell">Ítems</th>
+                    <th scope="col" className="px-4 py-3 text-right text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500 dark:text-slate-400">Total</th>
+                    <th scope="col" className="w-10 px-2 py-3" />
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -1164,10 +1268,20 @@ export default function WorkOrders() {
                       <tr
                         key={order.id}
                         onClick={() => void openDetail(order.id!)}
-                        className="group cursor-pointer transition hover:bg-slate-50 dark:hover:bg-slate-800/40"
+                        className={cn(
+                          'group cursor-pointer transition hover:bg-slate-50 dark:hover:bg-slate-800/40',
+                          order.appointmentId && 'bg-blue-50/40 dark:bg-blue-500/5'
+                        )}
                       >
                         <td className="px-4 py-3 font-mono text-xs font-bold text-slate-700 dark:text-slate-200">
-                          {order.orderNumber}
+                          <div className="flex flex-col gap-1">
+                            <span>{order.orderNumber}</span>
+                            {order.appointmentId && (
+                              <span className="inline-flex w-fit items-center gap-1 rounded-full bg-blue-50 px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-blue-700 dark:bg-blue-500/15 dark:text-blue-300">
+                                <Calendar size={9} /> Desde cita
+                              </span>
+                            )}
+                          </div>
                         </td>
                         <td className="px-4 py-3">
                           <p className="text-sm font-semibold text-slate-900 dark:text-white">
@@ -1179,10 +1293,10 @@ export default function WorkOrders() {
                           </p>
                         </td>
                         <td className="px-4 py-3">
-                          <span className={cn('rounded-full px-2 py-0.5 text-[10px] font-semibold', prio.cls)}>{prio.label}</span>
+                          <span className={cn('rounded-full px-2 py-0.5 text-[11px] font-semibold', prio.cls)}>{prio.label}</span>
                         </td>
                         <td className="px-4 py-3">
-                          <span className={cn('rounded-full px-2 py-0.5 text-[10px] font-semibold', STATUS_CLS[order.status] || 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300')}>
+                          <span className={cn('rounded-full px-2 py-0.5 text-[11px] font-semibold', STATUS_CLS[order.status] || 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300')}>
                             {STATUS_LABELS[order.status] || order.status}
                           </span>
                         </td>
@@ -1195,14 +1309,14 @@ export default function WorkOrders() {
                               </span>
                             </span>
                           ) : (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:bg-amber-500/10 dark:text-amber-300">
+                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700 dark:bg-amber-500/10 dark:text-amber-300">
                               Sin asignar
                             </span>
                           )}
                         </td>
-                        <td className="hidden px-4 py-3 md:table-cell">
+                        <td className="hidden px-4 py-3 text-right md:table-cell">
                           <span className={cn(
-                            'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold',
+                            'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums',
                             stale
                               ? 'bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-300'
                               : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
@@ -1210,7 +1324,7 @@ export default function WorkOrders() {
                             <Clock3 size={11} /> {days} d
                           </span>
                         </td>
-                        <td className="hidden px-4 py-3 text-xs text-slate-500 dark:text-slate-400 xl:table-cell">
+                        <td className="hidden px-4 py-3 text-right text-xs tabular-nums text-slate-500 dark:text-slate-400 xl:table-cell">
                           {completedItems}/{itemCount} completados
                         </td>
                         <td className="px-4 py-3 text-right text-sm font-bold tabular-nums text-slate-900 dark:text-white">
@@ -1243,11 +1357,23 @@ export default function WorkOrders() {
                     key={order.id}
                     type="button"
                     onClick={() => void openDetail(order.id!)}
-                    className="w-full rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-sm transition hover:border-blue-200 hover:shadow-md dark:border-slate-700 dark:bg-slate-900 dark:hover:border-blue-500/40"
+                    className={cn(
+                      'w-full rounded-2xl border bg-white p-4 text-left shadow-sm transition hover:shadow-md dark:bg-slate-900',
+                      order.appointmentId
+                        ? 'border-blue-400 ring-1 ring-blue-200/70 hover:border-blue-500 dark:border-blue-500 dark:ring-blue-500/20 dark:hover:border-blue-400'
+                        : 'border-slate-200 hover:border-blue-200 dark:border-slate-700 dark:hover:border-blue-500/40'
+                    )}
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <p className="font-mono text-xs font-bold text-slate-700 dark:text-slate-200">{order.orderNumber}</p>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <p className="font-mono text-xs font-bold text-slate-700 dark:text-slate-200">{order.orderNumber}</p>
+                          {order.appointmentId && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-blue-700 dark:bg-blue-500/15 dark:text-blue-300">
+                              <Calendar size={9} /> Desde cita
+                            </span>
+                          )}
+                        </div>
                         <p className="mt-1 truncate text-sm font-semibold text-slate-900 dark:text-white">
                           {order.vehicle ? `${order.vehicle.brand} ${order.vehicle.model}` : 'Sin vehículo'}
                         </p>
@@ -1261,12 +1387,12 @@ export default function WorkOrders() {
                       </div>
                     </div>
                     <div className="mt-3 flex flex-wrap items-center gap-1.5">
-                      <span className={cn('rounded-full px-2 py-0.5 text-[10px] font-semibold', prio.cls)}>{prio.label}</span>
-                      <span className={cn('rounded-full px-2 py-0.5 text-[10px] font-semibold', STATUS_CLS[order.status] || 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300')}>
+                      <span className={cn('rounded-full px-2 py-0.5 text-[11px] font-semibold', prio.cls)}>{prio.label}</span>
+                      <span className={cn('rounded-full px-2 py-0.5 text-[11px] font-semibold', STATUS_CLS[order.status] || 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300')}>
                         {STATUS_LABELS[order.status] || order.status}
                       </span>
                       <span className={cn(
-                        'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold',
+                        'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums',
                         stale ? 'bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-300' : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
                       )}>
                         <Clock3 size={11} /> {days} d
@@ -1277,7 +1403,7 @@ export default function WorkOrders() {
                         <UserRound size={12} />
                         <span className="truncate">{mechanics.length > 0 ? mechanics.map((m) => m.name).join(', ') : 'Sin asignar'}</span>
                       </span>
-                      <span className="shrink-0">{completedItems}/{itemCount} ítems</span>
+                      <span className="shrink-0 tabular-nums">{completedItems}/{itemCount} ítems</span>
                     </div>
                   </button>
                 );
@@ -1285,18 +1411,21 @@ export default function WorkOrders() {
             </div>
 
             {ordered.length === 0 && (
-              <div className="flex flex-col items-center justify-center px-6 py-14 text-center">
-                {activeTab === 'historial' ? (
-                  <CheckCircle2 size={28} className="text-emerald-300 dark:text-emerald-500/60" />
-                ) : (
-                  <Inbox size={28} className="text-slate-300 dark:text-slate-600" />
-                )}
-                <p className="mt-2 text-sm font-semibold text-slate-700 dark:text-slate-200">
-                  {activeTab === 'historial' ? 'Aún no hay órdenes finalizadas' : 'No hay órdenes que coincidan'}
+              <div className="m-4 flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-slate-50/50 px-6 py-14 text-center dark:border-slate-700 dark:bg-slate-800/20">
+                <span className={cn(
+                  'mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-white shadow-sm dark:bg-slate-900',
+                  activeTab === 'historial'
+                    ? 'text-emerald-400 dark:text-emerald-500/70'
+                    : 'text-slate-400 dark:text-slate-500'
+                )}>
+                  {activeTab === 'historial' ? <CheckCircle2 size={24} /> : <Inbox size={24} />}
+                </span>
+                <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+                  {activeTab === 'historial' ? 'Aún no hay órdenes cerradas' : 'No hay órdenes que coincidan'}
                 </p>
-                <p className="mt-1 text-xs text-slate-400 dark:text-slate-500">
+                <p className="mt-1 max-w-sm text-xs leading-relaxed text-slate-400 dark:text-slate-500">
                   {activeTab === 'historial'
-                    ? 'Las órdenes cerradas aparecerán en este historial.'
+                    ? 'Las órdenes finalizadas o anuladas aparecerán en este historial.'
                     : 'Prueba con otro filtro o limpia la búsqueda.'}
                 </p>
                 {activeTab === 'activas' && (search || activeFilterCount > 0) && (
@@ -1311,17 +1440,15 @@ export default function WorkOrders() {
               </div>
             )}
           </div>
-          {totalPages > 1 && (
-            <Pagination
-              page={page}
-              pageCount={totalPages}
-              onChange={setPage}
-              total={totalElements}
-              from={totalElements === 0 ? 0 : (page - 1) * 10 + 1}
-              to={Math.min(totalElements, (page - 1) * 10 + orders.length)}
-              itemLabel="órdenes"
-            />
-          )}
+          <Pagination
+            page={page}
+            pageCount={totalPages}
+            onChange={setPage}
+            total={totalElements}
+            from={totalElements === 0 ? 0 : (page - 1) * 10 + 1}
+            to={Math.min(totalElements, (page - 1) * 10 + orders.length)}
+            itemLabel="órdenes"
+          />
         </div>
       )}
 
@@ -1336,7 +1463,10 @@ export default function WorkOrders() {
             selected.customer
               ? `${selected.customer.firstName} ${selected.customer.lastName}${selected.customer.phone ? ' · ' + selected.customer.phone : ''}`
               : 'Sin cliente',
-          ].join(' · ')}
+            selected.appointmentId ? 'Generada desde cita' : '',
+          ]
+            .filter(Boolean)
+            .join(' · ')}
           icon={ClipboardList}
           size="xl"
           onClose={closeDetail}
@@ -1356,7 +1486,7 @@ export default function WorkOrders() {
           ) : (
             <>
               <div className="mb-4 flex flex-wrap items-center gap-2">
-                <span className="rounded-full bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700 dark:bg-blue-500/20 dark:text-blue-300">
+                <span className={cn('rounded-full px-2.5 py-1 text-xs font-semibold', STATUS_CLS[selected.status] || 'bg-blue-50 text-blue-700 dark:bg-blue-500/20 dark:text-blue-300')}>
                   {STATUS_LABELS[selected.status] || selected.status}
                 </span>
                 <span className={cn('rounded-full px-2.5 py-1 text-xs font-semibold', priorityMeta(selected.priority).cls)}>
@@ -1380,29 +1510,42 @@ export default function WorkOrders() {
                   <div key={item.label} className="rounded-xl border border-slate-100 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-800/40">
                     <item.icon size={15} className="text-blue-600 dark:text-blue-300" />
                     <p className="mt-2 truncate text-sm font-bold text-slate-800 dark:text-slate-100">{item.value}</p>
-                    <p className="truncate text-[10px] uppercase tracking-wide text-slate-400">{item.label}</p>
+                    <p className="truncate text-[11px] uppercase tracking-wide text-slate-400">{item.label}</p>
                   </div>
                 ))}
               </div>
 
-                {canChangeOrderStatus && (
+                {(canChangeOrderStatus || (canAnnulOrder && canAnnulStatus(selected.status))) && (
                 <div className="mb-4 flex flex-wrap items-center gap-2">
-                  <button
-                    onClick={() => advance(selected)}
-                    disabled={!NEXT_STATUS[selected.status]?.next || movingId === selected.id}
-                    className="flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-blue-500 disabled:opacity-40"
-                  >
-                    {movingId === selected.id ? <Spinner /> : <ArrowRight size={13} />}
-                    {NEXT_STATUS[selected.status]?.label || 'Orden cerrada'}
-                  </button>
-                  {selected.status !== 'FINALIZADO' && (
+                  {canChangeOrderStatus && (
+                    <>
+                      <button
+                        onClick={() => advance(selected)}
+                        disabled={!NEXT_STATUS[selected.status]?.next || movingId === selected.id}
+                        className="flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-blue-500 disabled:opacity-40"
+                      >
+                        {movingId === selected.id ? <Spinner /> : <ArrowRight size={13} />}
+                        {NEXT_STATUS[selected.status]?.label || 'Orden cerrada'}
+                      </button>
+                      {PAUSABLE_STATUSES.includes(selected.status) && (
+                        <button
+                          onClick={() => togglePause(selected)}
+                          disabled={movingId === selected.id}
+                          className="flex items-center gap-1.5 rounded-lg bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-200 disabled:opacity-40 dark:bg-slate-800 dark:text-slate-200"
+                        >
+                          {selected.status === 'PAUSADO' ? <Play size={13} /> : <Pause size={13} />}
+                          {selected.status === 'PAUSADO' ? 'Reanudar' : 'Pausar'}
+                        </button>
+                      )}
+                    </>
+                  )}
+                  {canAnnulOrder && canAnnulStatus(selected.status) && (
                     <button
-                      onClick={() => togglePause(selected)}
-                      disabled={movingId === selected.id}
-                      className="flex items-center gap-1.5 rounded-lg bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-200 disabled:opacity-40 dark:bg-slate-800 dark:text-slate-200"
+                      onClick={() => setAnnulTarget(selected)}
+                      disabled={annulling}
+                      className="ml-auto flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 transition hover:bg-red-100 disabled:opacity-40 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300 dark:hover:bg-red-500/20"
                     >
-                      {selected.status === 'PAUSADO' ? <Play size={13} /> : <Pause size={13} />}
-                      {selected.status === 'PAUSADO' ? 'Reanudar' : 'Pausar'}
+                      <Ban size={13} /> Anular orden
                     </button>
                   )}
                 </div>
@@ -1513,7 +1656,7 @@ export default function WorkOrders() {
                       <ClipboardList size={15} className="text-blue-600" /> Ítems de trabajo
                     </h3>
                     <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                      Total: <span className="text-emerald-600 dark:text-emerald-400">{formatMoney(totalAmount)}</span>
+                      Total: <span className="tabular-nums text-emerald-600 dark:text-emerald-400">{formatMoney(totalAmount)}</span>
                     </span>
                   </div>
 
@@ -1534,12 +1677,12 @@ export default function WorkOrders() {
                           <p className="flex flex-wrap items-center gap-2 font-medium text-slate-900 dark:text-white">
                             {item.description}
                             {item.serviceCatalog && (
-                              <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-medium text-indigo-600 dark:bg-indigo-500/20 dark:text-indigo-400">
+                              <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[11px] font-medium text-blue-600 dark:bg-blue-500/20 dark:text-blue-400">
                                 {item.serviceCatalog.name}
                               </span>
                             )}
                             {item.product && (
-                              <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-600 dark:bg-emerald-500/20 dark:text-emerald-400">
+                              <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[11px] font-medium text-emerald-600 dark:bg-emerald-500/20 dark:text-emerald-400">
                                 {item.product.name}
                               </span>
                             )}
@@ -1553,7 +1696,7 @@ export default function WorkOrders() {
                           </p>
                         </div>
                         <div className="flex items-center gap-2">
-                          <span className="shrink-0 text-xs font-semibold text-slate-700 dark:text-slate-200">
+                          <span className="shrink-0 text-xs font-semibold tabular-nums text-slate-700 dark:text-slate-200">
                             {formatMoney((item.price || 0) * (item.quantity || 1))}
                           </span>
                           <span
@@ -1738,6 +1881,23 @@ export default function WorkOrders() {
         busy={deletingItem != null}
         onCancel={() => setDeleteTarget(null)}
         onConfirm={confirmDeleteItem}
+      />
+
+      <ConfirmDialog
+        open={Boolean(annulTarget)}
+        title="Anular orden de trabajo"
+        message={annulTarget ? (
+          <>
+            ¿Anular la orden <strong>{annulTarget.orderNumber}</strong>? Se devolverán los repuestos
+            al inventario y la recepción o cita de origen quedarán libres. Esta acción no se puede
+            deshacer y no aplica si la orden ya tiene factura emitida.
+          </>
+        ) : undefined}
+        confirmLabel="Anular orden"
+        busyLabel="Anulando..."
+        busy={annulling}
+        onCancel={() => setAnnulTarget(null)}
+        onConfirm={confirmAnnulOrder}
       />
     </div>
   );

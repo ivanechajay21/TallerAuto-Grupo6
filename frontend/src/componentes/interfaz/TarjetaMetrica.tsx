@@ -15,8 +15,8 @@ interface TarjetaMetricaProps {
 
 const tonos: Record<TonoMetrica, string> = {
   blue: 'bg-blue-50 text-blue-600 dark:bg-blue-500/15 dark:text-blue-300',
-  indigo: 'bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300',
-  violet: 'bg-violet-50 text-violet-600 dark:bg-violet-500/15 dark:text-violet-300',
+  indigo: 'bg-blue-50 text-blue-600 dark:bg-blue-500/15 dark:text-blue-300',
+  violet: 'bg-blue-50 text-blue-600 dark:bg-blue-500/15 dark:text-blue-300',
   amber: 'bg-amber-50 text-amber-600 dark:bg-amber-500/15 dark:text-amber-300',
   emerald: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-300',
   red: 'bg-red-50 text-red-600 dark:bg-red-500/15 dark:text-red-300',
@@ -40,7 +40,7 @@ export default function TarjetaMetrica({
           <Icon size={17} />
         </div>
         {hint && (
-          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-500 dark:bg-slate-800 dark:text-slate-400">
             {hint}
           </span>
         )}

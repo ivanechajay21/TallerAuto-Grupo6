@@ -1,7 +1,8 @@
 package com.sigtm.backend.controller;
 
-import com.sigtm.backend.model.Cita;
+import com.sigtm.backend.dto.CitaRequest;
 import com.sigtm.backend.service.CitaService;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
@@ -106,7 +107,8 @@ public class CitaController {
      *
      * @param customerId identificador del cliente que solicita el servicio
      * @param vehicleId  identificador del vehículo a atender
-     * @param cita       datos de la cita (fecha, hora, servicio solicitado, prioridad y observaciones)
+     * @param cita       datos de la cita (fecha, hora, servicio solicitado, prioridad,
+     *                   observaciones y mecánico opcional)
      * @return el mapa con la cita creada ya enlazada a cliente y vehículo (200)
      */
     @PostMapping("/cliente/{customerId}/vehiculo/{vehicleId}")
@@ -114,7 +116,7 @@ public class CitaController {
     public ResponseEntity<Map<String, Object>> crearCita(
             @PathVariable Long customerId,
             @PathVariable Long vehicleId,
-            @RequestBody Cita cita) {
+            @Valid @RequestBody CitaRequest cita) {
         return ResponseEntity.ok(citaService.crearCita(customerId, vehicleId, cita));
     }
 
@@ -142,17 +144,18 @@ public class CitaController {
      *
      * <p>Exige {@code CITAS:EDITAR}; solo se permite mientras la cita está en
      * estado {@code PENDING}. El cliente y el vehículo no se reasignan desde este
-     * endpoint.</p>
+     * endpoint; el mecánico se conserva si no llega {@code mechanicId} y se quita
+     * enviando {@code 0}.</p>
      *
      * @param id   identificador de la cita
-     * @param cita nuevos datos de fecha, hora, servicio y observaciones
+     * @param cita nuevos datos de fecha, hora, servicio, observaciones y mecánico
      * @return la cita actualizada (200)
      */
     @PutMapping("/{id}")
     @PreAuthorize("hasAuthority('CITAS:EDITAR')")
     public ResponseEntity<Map<String, Object>> actualizarCita(
             @PathVariable Long id,
-            @RequestBody Cita cita) {
+            @Valid @RequestBody CitaRequest cita) {
         return ResponseEntity.ok(citaService.actualizarCita(id, cita));
     }
 

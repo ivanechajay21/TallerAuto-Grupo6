@@ -36,4 +36,15 @@ public interface RecepcionVehiculoRepository extends JpaRepository<RecepcionVehi
      * @return recepciones ordenadas por fecha de recepción descendente.
      */
     List<RecepcionVehiculo> findAllByOrderByReceptionDateDesc();
+
+    /**
+     * Busca la recepción vinculada a una orden de trabajo.
+     *
+     * <p>Se usa al anular una orden para desvincular la recepción y devolverla a
+     * estado {@code RECIBIDO}.</p>
+     *
+     * @param workOrderId identificador de la orden de trabajo.
+     * @return la recepción enlazada o vacía si la orden no proviene de una recepción.
+     */
+    java.util.Optional<RecepcionVehiculo> findByWorkOrderId(Long workOrderId);
 }

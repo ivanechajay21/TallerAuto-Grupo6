@@ -53,7 +53,7 @@ class AuditoriaControllerTest {
 
     @Test
     @DisplayName("GET /api/auditoria sin permiso devuelve 403")
-    @WithMockUser(authorities = "AUDITORIA:EXPORTAR")
+    @WithMockUser(authorities = "CLIENTES:VER")
     void listar_sinPermiso_403() throws Exception {
         mockMvc.perform(get("/api/auditoria")).andExpect(status().isForbidden());
         verify(auditoriaService, never()).obtenerRegistros(null, null);

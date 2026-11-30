@@ -1,4 +1,4 @@
-﻿import { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { login, getCurrentUser } from '../servicios/autenticacionServicio';
@@ -17,10 +17,49 @@ import {
   CheckCircle2,
   Cog,
   Settings,
+  Users,
+  Send,
+  MessageCircle,
+  X,
+  AlertCircle,
 } from 'lucide-react';
 import { useToast } from '../componentes/interfaz/Avisos';
 import ThemeToggle from '../componentes/BotonTema';
+import RegistroUsuario from '../componentes/RegistroUsuario';
+import { CampoFormulario, estiloCampo } from '../componentes/interfaz/Formulario';
+import { crearSolicitudDemo } from '../servicios/solicitudesDemoServicio';
 import { cn } from '../lib/utilidades';
+
+// Número comercial para el botón de WhatsApp. Se puede cambiar por la variable
+// de entorno VITE_WHATSAPP_VENTAS al compilar el frontend.
+const WHATSAPP_VENTAS = String(
+  import.meta.env.VITE_WHATSAPP_VENTAS ?? '51947310432'
+).replace(/\D/g, '');
+
+const CARACTERISTICAS_PLAN = [
+  'Recepción Digital 360°',
+  'Órdenes de Trabajo y Repuestos',
+  'Agenda & Citas en Vivo',
+  'Control de Inventario',
+  'Roles administrativos y seguridad',
+  'Soporte técnico vía WhatsApp',
+];
+
+const PLANES = [  {
+    nombre: 'Plan Taller Pro',
+    precio: 250,
+    usuarios: 'Hasta 25 usuarios incluidos',
+    destacado: false,
+    extras: [] as string[],
+  },
+  {
+    nombre: 'Plan Taller Empresa',
+    precio: 500,
+    usuarios: 'Hasta 50 usuarios disponibles mensualmente',
+    destacado: true,
+    extras: ['Soporte prioritario', 'Acompañamiento en la puesta en marcha'],
+  },
+];
 
 export default function Login() {
   const [username, setUsername] = useState('');
@@ -34,6 +73,33 @@ export default function Login() {
   const [granted, setGranted] = useState(false);
   const [progress, setProgress] = useState(0);
   const [userName, setUserName] = useState('');
+  const [registroAbierto, setRegistroAbierto] = useState(false);
+  const [planesAbiertos, setPlanesAbiertos] = useState(false);
+  const [demo, setDemo] = useState({
+    nombre: '',
+    taller: '',
+    whatsapp: '',
+    email: '',
+    plan: '',
+    mensaje: '',
+  });
+  const [demoEnviando, setDemoEnviando] = useState(false);
+  const [demoEnviado, setDemoEnviado] = useState(false);
+  const [demoError, setDemoError] = useState('');
+
+  useEffect(() => {
+    if (!planesAbiertos) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setPlanesAbiertos(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [planesAbiertos]);
   const navigate = useNavigate();
   const toast = useToast();
 
@@ -114,6 +180,37 @@ export default function Login() {
     }
   };
 
+  const enviarDemo = async (event: FormEvent) => {
+    event.preventDefault();
+    setDemoError('');
+    setDemoEnviando(true);
+    try {
+      await crearSolicitudDemo({
+        nombre: demo.nombre,
+        taller: demo.taller,
+        whatsapp: demo.whatsapp,
+        email: demo.email,
+        plan: demo.plan || undefined,
+        mensaje: demo.mensaje || undefined,
+      });
+      setDemoEnviado(true);
+    } catch (err: any) {
+      setDemoError(
+        err?.response?.data?.message ||
+          'No se pudo enviar la solicitud. Revisa los datos e inténtalo de nuevo.'
+      );
+    } finally {
+      setDemoEnviando(false);
+    }
+  };
+
+  const propsErrorAcceso = error
+    ? { 'aria-invalid': true as const, 'aria-describedby': 'login-error' }
+    : {};
+  const propsErrorDemo = demoError
+    ? { 'aria-invalid': true as const, 'aria-describedby': 'demo-error' }
+    : {};
+
   return (
     <div className="relative min-h-dvh w-full lg:grid lg:grid-cols-2 xl:grid-cols-[1.15fr_1fr] bg-slate-950 text-slate-100">
       {/* PANEL IZQUIERDO: Branding y Beneficios (Solo en pantallas grandes) */}
@@ -121,13 +218,13 @@ export default function Login() {
         {/* Cabecera Superior Izquierda */}
         <div className="relative z-10 flex items-center justify-between">
           <div className="flex items-center gap-3.5">
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-500 to-indigo-600 text-white shadow-lg shadow-blue-500/25 ring-1 ring-white/30 backdrop-blur-md">
+            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-500 to-blue-600 text-white shadow-lg shadow-blue-500/25 ring-1 ring-white/30 backdrop-blur-md">
               <Wrench size={22} className="stroke-[2.2]" />
             </div>
             <div>
               <div className="flex items-center gap-2">
                 <p className="text-xl font-extrabold tracking-tight text-white">SIGTM</p>
-                <span className="rounded-full bg-blue-500/20 px-2 py-0.5 text-[10px] font-bold text-blue-300 ring-1 ring-blue-400/30">
+                <span className="rounded-full bg-blue-500/20 px-2 py-0.5 text-[11px] font-bold text-blue-300 ring-1 ring-blue-400/30">
                   PRO
                 </span>
               </div>
@@ -148,7 +245,7 @@ export default function Login() {
 
           <h1 className="mt-5 text-3xl font-extrabold leading-[1.15] tracking-tight text-white xl:text-5xl">
             Control total de tu taller,{' '}
-            <span className="bg-gradient-to-r from-blue-400 via-sky-300 to-indigo-300 bg-clip-text text-transparent">
+            <span className="bg-gradient-to-r from-blue-400 via-sky-300 to-blue-300 bg-clip-text text-transparent">
               en tiempo real.
             </span>
           </h1>
@@ -171,7 +268,7 @@ export default function Login() {
                 icon: ClipboardList,
                 title: 'Órdenes de Trabajo',
                 desc: 'Seguimiento por mecánico, repuestos y diagnóstico.',
-                color: 'text-indigo-400',
+                color: 'text-blue-400',
               },
               {
                 icon: CalendarCheck,
@@ -203,30 +300,15 @@ export default function Login() {
             ))}
           </div>
 
-          {/* Garantías de confianza */}
-          <div className="mt-8 flex items-center gap-6 text-xs font-medium text-slate-400">
-            <div className="flex items-center gap-2">
-              <CheckCircle2 size={15} className="text-emerald-400" />
-              <span>Plataforma 100% en la nube</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <CheckCircle2 size={15} className="text-emerald-400" />
-              <span>Cifrado TLS 256-Bit</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <CheckCircle2 size={15} className="text-emerald-400" />
-              <span>Copias de seguridad automáticas</span>
-            </div>
-          </div>
         </div>
 
         {/* Pie Inferior Izquierdo */}
         <div className="relative z-10 flex items-center justify-between border-t border-white/10 pt-4 text-xs text-slate-500">
           <div className="flex items-center gap-2">
             <span className="h-2 w-2 rounded-full bg-emerald-500" />
-            <span>Servidores operativos · 99,9 % de disponibilidad</span>
+            <span>Servidores operativos</span>
           </div>
-          <span>© 2026 SIGTM AutoTech</span>
+          <span>© 2026 SIGTM</span>
         </div>
       </div>
 
@@ -240,11 +322,11 @@ export default function Login() {
         <div className="w-full max-w-md py-6 sm:py-8">
           {/* Logo y Encabezado para pantallas móviles */}
           <div className="mb-6 flex flex-col items-center text-center lg:hidden">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-lg shadow-blue-500/30 ring-1 ring-white/20">
+            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-600 to-blue-500 text-white shadow-lg shadow-blue-500/30 ring-1 ring-white/20">
               <Wrench size={22} />
             </div>
             <h2 className="mt-3 text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-              SIGTM AutoTech
+              SIGTM
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
               Sistema Integral de Gestión de Taller
@@ -268,8 +350,12 @@ export default function Login() {
 
             {/* Mensaje de Error */}
             {error && (
-              <div className="mb-5 flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50/90 p-3.5 text-xs text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-400 animate-slide-up">
-                <span className="mt-0.5 h-2 w-2 shrink-0 rounded-full bg-red-500" />
+              <div
+                id="login-error"
+                role="alert"
+                className="mb-5 flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50/90 p-3.5 text-xs text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-400 animate-slide-up"
+              >
+                <AlertCircle size={15} className="mt-0.5 shrink-0" aria-hidden="true" />
                 <span className="flex-1 font-medium leading-relaxed">{error}</span>
               </div>
             )}
@@ -284,28 +370,31 @@ export default function Login() {
                 >
                   Usuario o Correo
                 </label>
-                <div className="group relative flex items-center rounded-xl border border-slate-200 bg-slate-50/50 transition-all duration-200 focus-within:border-blue-500 focus-within:bg-white focus-within:ring-4 focus-within:ring-blue-500/15 dark:border-slate-800 dark:bg-slate-800/50 dark:focus-within:border-blue-500 dark:focus-within:bg-slate-800">
+                <div className="relative">
                   <User
                     size={17}
-                    className="ml-3.5 shrink-0 text-slate-400 transition-colors group-focus-within:text-blue-500"
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-y-0 left-3.5 my-auto text-slate-400"
                   />
                   <input
                     id="username"
+                    name="username"
                     type="text"
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
-                    className="w-full bg-transparent px-3 py-3 text-sm font-medium text-slate-900 outline-none placeholder:text-slate-400 dark:text-white dark:placeholder:text-slate-500"
+                    className={cn(estiloCampo, 'pl-10')}
                     placeholder="Ingresa tu usuario"
                     autoComplete="username"
                     maxLength={50}
                     required
+                    {...propsErrorAcceso}
                   />
                 </div>
               </div>
 
               {/* Campo Contraseña */}
               <div>
-                <div className="mb-1.5 flex items-center justify-between">
+                <div className="mb-1.5 flex items-center justify-between gap-3">
                   <label
                     htmlFor="password"
                     className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300"
@@ -319,26 +408,29 @@ export default function Login() {
                     ¿Olvidaste tu clave?
                   </Link>
                 </div>
-                <div className="group relative flex items-center rounded-xl border border-slate-200 bg-slate-50/50 transition-all duration-200 focus-within:border-blue-500 focus-within:bg-white focus-within:ring-4 focus-within:ring-blue-500/15 dark:border-slate-800 dark:bg-slate-800/50 dark:focus-within:border-blue-500 dark:focus-within:bg-slate-800">
+                <div className="relative">
                   <Lock
                     size={17}
-                    className="ml-3.5 shrink-0 text-slate-400 transition-colors group-focus-within:text-blue-500"
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-y-0 left-3.5 my-auto text-slate-400"
                   />
                   <input
                     id="password"
+                    name="password"
                     type={showPassword ? 'text' : 'password'}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    className="w-full bg-transparent px-3 py-3 text-sm font-medium text-slate-900 outline-none placeholder:text-slate-400 dark:text-white dark:placeholder:text-slate-500"
+                    className={cn(estiloCampo, 'pl-10 pr-11')}
                     placeholder="••••••••"
                     autoComplete="current-password"
                     maxLength={72}
                     required
+                    {...propsErrorAcceso}
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword(!showPassword)}
-                    className="mr-3 p-1.5 text-slate-400 transition-colors hover:text-slate-600 dark:hover:text-slate-200"
+                    className="absolute inset-y-0 right-2 my-auto rounded-lg p-1.5 text-slate-400 transition-colors hover:text-slate-600 dark:hover:text-slate-200"
                     aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
                   >
                     {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
@@ -348,8 +440,13 @@ export default function Login() {
 
               {/* Recordar Sesión */}
               <div className="flex items-center justify-between pt-1">
-                <label className="flex cursor-pointer select-none items-center gap-2">
+                <label
+                  htmlFor="remember"
+                  className="flex cursor-pointer select-none items-center gap-2"
+                >
                   <input
+                    id="remember"
+                    name="remember"
                     type="checkbox"
                     checked={remember}
                     onChange={(e) => setRemember(e.target.checked)}
@@ -365,7 +462,7 @@ export default function Login() {
               <button
                 type="submit"
                 disabled={loading || entering}
-                className="group relative flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-700 px-4 py-3.5 text-sm font-bold text-white shadow-lg shadow-blue-600/30 transition-all duration-300 hover:scale-[1.01] hover:from-blue-500 hover:via-indigo-500 hover:to-blue-600 hover:shadow-blue-500/40 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60"
+                className="group relative flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 via-blue-500 to-blue-700 px-4 py-3 text-sm font-bold text-white shadow-lg shadow-blue-600/30 transition-all duration-300 hover:scale-[1.01] hover:from-blue-500 hover:via-blue-500 hover:to-blue-600 hover:shadow-blue-500/40 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {loading ? (
                   <div className="flex items-center gap-2">
@@ -384,8 +481,22 @@ export default function Login() {
               </button>
             </form>
 
-            <p className="mt-6 text-center text-[11px] text-slate-400 dark:text-slate-500">
-              Conexión encriptada con TLS 256-Bit · SIGTM AutoTech
+            <div className="mt-5 flex items-center gap-3">
+              <span className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                ¿Nuevo en SIGTM?
+              </span>
+              <span className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
+            </div>
+            <p className="mt-3 text-center text-sm text-slate-500 dark:text-slate-400">
+              ¿No tienes cuenta?{' '}
+              <button
+                type="button"
+                onClick={() => setRegistroAbierto(true)}
+                className="font-semibold text-blue-600 transition hover:text-blue-500 dark:text-blue-400 dark:hover:text-blue-300"
+              >
+                Regístrate aquí
+              </button>
             </p>
           </div>
         </div>
@@ -402,13 +513,13 @@ export default function Login() {
           {/* Fondo */}
           <div className="absolute inset-0 bg-gradient-to-br from-blue-950 via-slate-900 to-slate-950" />
           <div className="absolute -left-40 -top-40 h-[30rem] w-[30rem] rounded-full bg-blue-600/20 blur-3xl animate-float" />
-          <div className="absolute -bottom-32 -right-32 h-[30rem] w-[30rem] rounded-full bg-indigo-600/20 blur-3xl" />
+          <div className="absolute -bottom-32 -right-32 h-[30rem] w-[30rem] rounded-full bg-blue-600/20 blur-3xl" />
           <div className="absolute left-1/3 top-1/3 h-72 w-72 rounded-full bg-sky-500/10 blur-3xl" />
           <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,transparent_35%,rgba(2,6,23,0.65)_100%)]" />
 
           {/* Engranajes girando de fondo */}
           <Cog className="absolute left-[7%] top-[15%] h-44 w-44 text-blue-400/[0.08] animate-gear" strokeWidth={1.1} />
-          <Settings className="absolute right-[9%] top-[22%] h-28 w-28 text-indigo-300/[0.09] animate-gear-rev" strokeWidth={1.1} />
+          <Settings className="absolute right-[9%] top-[22%] h-28 w-28 text-blue-300/[0.09] animate-gear-rev" strokeWidth={1.1} />
           <Cog className="absolute bottom-[14%] left-[20%] h-24 w-24 text-sky-300/[0.09] animate-gear-rev" strokeWidth={1.1} />
           <Settings className="absolute bottom-[16%] right-[15%] h-36 w-36 text-blue-400/[0.08] animate-gear" strokeWidth={1.1} />
 
@@ -423,7 +534,7 @@ export default function Login() {
             <div className="relative flex h-40 w-40 items-center justify-center">
               {/* pulsos */}
               <span className="absolute h-28 w-28 rounded-full bg-blue-500/20 animate-ping" />
-              <span className="absolute h-28 w-28 rounded-full bg-indigo-500/20 animate-ping" style={{ animationDelay: '280ms' }} />
+              <span className="absolute h-28 w-28 rounded-full bg-blue-500/20 animate-ping" style={{ animationDelay: '280ms' }} />
 
               {/* anillo de progreso enlazado al contador */}
               <svg className="absolute inset-0 h-full w-full -rotate-90" viewBox="0 0 120 120">
@@ -452,7 +563,7 @@ export default function Login() {
               <span className="absolute h-[8.5rem] w-[8.5rem] rounded-full border border-dashed border-blue-300/20 animate-gear" />
 
               {/* logo con brillo metálico */}
-              <div className="relative flex h-20 w-20 items-center justify-center overflow-hidden rounded-2xl bg-gradient-to-br from-blue-500 to-indigo-600 shadow-2xl shadow-blue-600/40 ring-1 ring-white/20 animate-zoom-in">
+              <div className="relative flex h-20 w-20 items-center justify-center overflow-hidden rounded-2xl bg-gradient-to-br from-blue-500 to-blue-600 shadow-2xl shadow-blue-600/40 ring-1 ring-white/20 animate-zoom-in">
                 <Wrench className="h-9 w-9 text-white" strokeWidth={2.2} />
                 <span className="pointer-events-none absolute inset-y-0 -left-1/3 w-1/3 -skew-x-12 bg-white/35 blur-[2px] animate-shine" />
               </div>
@@ -507,7 +618,7 @@ export default function Login() {
               </div>
               <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-white/10">
                 <div
-                  className="h-full rounded-full bg-gradient-to-r from-sky-400 to-indigo-400"
+                  className="h-full rounded-full bg-gradient-to-r from-sky-400 to-blue-400"
                   style={{ width: `${progress}%`, transition: 'width 100ms linear' }}
                 />
               </div>
@@ -542,6 +653,275 @@ export default function Login() {
           />
         </div>
       )}
+
+      {!planesAbiertos && (
+        <button
+          type="button"
+          onClick={() => setPlanesAbiertos(true)}
+          className="planes-flotante group fixed bottom-5 right-5 z-[120] inline-flex items-center gap-2 overflow-hidden rounded-full bg-gradient-to-r from-blue-600 via-blue-500 to-blue-600 px-4 py-3 text-sm font-bold text-white ring-1 ring-white/25 transition hover:-translate-y-1 hover:brightness-110 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-300 active:scale-95 sm:bottom-7 sm:right-7 sm:px-5"
+          aria-label="Ver planes del sistema"
+        >
+          <span aria-hidden className="planes-flotante__shine" />
+          <Sparkles size={18} className="planes-flotante__icon relative z-10" />
+          <span className="relative z-10 hidden sm:inline">Ver planes</span>
+          <span className="relative z-10 sm:hidden">Planes</span>
+        </button>
+      )}
+
+      {planesAbiertos && (
+        <div
+          className="fixed inset-0 z-[130] flex items-end justify-center bg-slate-950/70 p-0 backdrop-blur-sm sm:items-center sm:p-6"
+          onClick={() => setPlanesAbiertos(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Planes del sistema"
+            onClick={(event) => event.stopPropagation()}
+            className="relative max-h-[92dvh] w-full max-w-5xl overflow-y-auto rounded-t-3xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900 sm:rounded-3xl"
+          >
+            <div className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-slate-200 bg-white/95 p-5 backdrop-blur dark:border-slate-700 dark:bg-slate-900/95 sm:p-6">
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-blue-600 dark:text-blue-400">
+                  Planes SIGTM
+                </p>
+                <h2 className="mt-1 text-xl font-extrabold text-slate-900 dark:text-white sm:text-2xl">
+                  Elige el plan para tu taller
+                </h2>
+                <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+                  Facturación mensual en soles. Ambos planes incluyen las funciones principales del sistema.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPlanesAbiertos(false)}
+                className="rounded-xl border border-slate-200 p-2 text-slate-500 transition hover:bg-slate-100 hover:text-slate-700 dark:border-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                aria-label="Cerrar planes"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="grid gap-4 p-4 sm:p-6 md:grid-cols-2 lg:grid-cols-3">
+              {PLANES.map((plan) => (
+                <article
+                  key={plan.nombre}
+                  className={cn(
+                    'relative flex flex-col rounded-2xl border p-5 sm:p-6',
+                    plan.destacado
+                      ? 'border-blue-500 bg-blue-50/40 ring-2 ring-blue-500/20 dark:border-blue-400 dark:bg-blue-500/10'
+                      : 'border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900'
+                  )}
+                >
+                  {plan.destacado && (
+                    <span className="absolute -top-3 left-5 rounded-full bg-blue-600 px-3 py-1 text-[11px] font-bold uppercase tracking-wide text-white shadow">
+                      Recomendado
+                    </span>
+                  )}
+                  <h3 className="text-lg font-bold text-slate-900 dark:text-white">{plan.nombre}</h3>
+                  <div className="mt-3 flex items-baseline gap-1">
+                    <span className="text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+                      S/ {plan.precio}
+                    </span>
+                    <span className="text-sm text-slate-400">/ mes</span>
+                  </div>
+                  <p className="mt-1 flex items-center gap-1.5 text-xs font-semibold text-blue-700 dark:text-blue-300">
+                    <Users size={14} /> {plan.usuarios}
+                  </p>
+
+                  <ul className="mt-4 flex-1 space-y-2">
+                    {[...CARACTERISTICAS_PLAN, ...plan.extras].map((feature) => (
+                      <li key={feature} className="flex items-start gap-2 text-xs text-slate-600 dark:text-slate-300">
+                        <CheckCircle2 size={14} className="mt-0.5 shrink-0 text-emerald-500" />
+                        {feature}
+                      </li>
+                    ))}
+                  </ul>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDemo((actual) => ({ ...actual, plan: plan.nombre }));
+                      requestAnimationFrame(() => {
+                        document.getElementById('demo-form')?.scrollIntoView({
+                          behavior: 'smooth',
+                          block: 'center',
+                        });
+                        document.getElementById('demo-nombre')?.focus();
+                      });
+                    }}
+                    className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-3 text-sm font-bold text-white shadow-lg shadow-blue-600/25 transition hover:bg-blue-500"
+                  >
+                    Quiero este plan <ArrowRight size={16} />
+                  </button>
+                </article>
+              ))}
+
+              <article
+                id="demo-form"
+                className="flex flex-col rounded-2xl border border-blue-200 bg-blue-50/40 p-5 dark:border-blue-500/30 dark:bg-blue-500/10 sm:p-6 md:col-span-2 lg:col-span-1"
+              >
+                <h3 className="text-lg font-bold text-slate-900 dark:text-white">
+                  Solicita una Demo Gratuita
+                </h3>
+                <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+                  Déjanos tus datos y te mostraremos cómo el sistema se adapta a tu taller en una reunión de 15 minutos.
+                </p>
+
+                {demoEnviado ? (
+                  <div className="mt-4 flex flex-1 flex-col items-center justify-center rounded-xl bg-emerald-50 p-6 text-center dark:bg-emerald-500/10">
+                    <CheckCircle2 size={34} className="text-emerald-500" />
+                    <p className="mt-3 text-sm font-bold text-emerald-800 dark:text-emerald-200">
+                      ¡Solicitud enviada!
+                    </p>
+                    <p className="mt-1 text-xs text-emerald-700 dark:text-emerald-300">
+                      El equipo comercial te contactará por WhatsApp para coordinar la demo.
+                    </p>
+                    <a
+                      href={`https://wa.me/${WHATSAPP_VENTAS}?text=${encodeURIComponent(
+                        `Hola ${demo.nombre || ''}, recibimos tu solicitud para ${demo.taller || 'tu taller'}. ¿Cuándo te queda bien la demo de 15 minutos?`
+                      )}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="mt-4 inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-emerald-500"
+                    >
+                      <MessageCircle size={15} /> Abrir WhatsApp
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDemoEnviado(false);
+                        setDemo({ nombre: '', taller: '', whatsapp: '', email: '', plan: '', mensaje: '' });
+                      }}
+                      className="mt-3 text-xs font-bold text-emerald-700 underline-offset-2 hover:underline dark:text-emerald-300"
+                    >
+                      Enviar otra solicitud
+                    </button>
+                  </div>
+                ) : (
+                  <form onSubmit={enviarDemo} className="mt-4 flex flex-1 flex-col gap-4">
+                    <CampoFormulario label="Nombre del Dueño/Encargado" required>
+                      <input
+                        id="demo-nombre"
+                        name="nombre"
+                        required
+                        value={demo.nombre}
+                        onChange={(e) => setDemo((actual) => ({ ...actual, nombre: e.target.value }))}
+                        placeholder="Ej. Juan Pérez"
+                        className={estiloCampo}
+                        autoComplete="name"
+                        maxLength={120}
+                        {...propsErrorDemo}
+                      />
+                    </CampoFormulario>
+                    <CampoFormulario label="Nombre del Taller" required>
+                      <input
+                        id="demo-taller"
+                        name="taller"
+                        required
+                        value={demo.taller}
+                        onChange={(e) => setDemo((actual) => ({ ...actual, taller: e.target.value }))}
+                        placeholder="Ej. Taller Los Mecánicos"
+                        className={estiloCampo}
+                        autoComplete="organization"
+                        maxLength={120}
+                        {...propsErrorDemo}
+                      />
+                    </CampoFormulario>
+                    <CampoFormulario label="Número de WhatsApp" required>
+                      <input
+                        id="demo-whatsapp"
+                        name="whatsapp"
+                        required
+                        type="tel"
+                        value={demo.whatsapp}
+                        onChange={(e) => setDemo((actual) => ({ ...actual, whatsapp: e.target.value }))}
+                        placeholder="Ej. 999 888 777"
+                        className={estiloCampo}
+                        autoComplete="tel"
+                        maxLength={20}
+                        {...propsErrorDemo}
+                      />
+                    </CampoFormulario>
+                    <CampoFormulario label="Correo Electrónico" required>
+                      <input
+                        id="demo-email"
+                        name="email"
+                        required
+                        type="email"
+                        value={demo.email}
+                        onChange={(e) => setDemo((actual) => ({ ...actual, email: e.target.value }))}
+                        placeholder="tucorreo@ejemplo.com"
+                        className={estiloCampo}
+                        autoComplete="email"
+                        maxLength={150}
+                        {...propsErrorDemo}
+                      />
+                    </CampoFormulario>
+                    <CampoFormulario label="Plan de interés">
+                      <select
+                        id="demo-plan"
+                        name="plan"
+                        value={demo.plan}
+                        onChange={(e) => setDemo((actual) => ({ ...actual, plan: e.target.value }))}
+                        className={estiloCampo}
+                        aria-describedby={demoError ? 'demo-error' : undefined}
+                        aria-invalid={demoError ? true : undefined}
+                      >
+                        <option value="">Aún no lo sé / quiero asesoría</option>
+                        {PLANES.map((plan) => (
+                          <option key={plan.nombre} value={plan.nombre}>
+                            {plan.nombre} — S/ {plan.precio}/mes
+                          </option>
+                        ))}
+                      </select>
+                    </CampoFormulario>
+
+                    {demoError && (
+                      <p
+                        id="demo-error"
+                        role="alert"
+                        className="flex items-start gap-2 rounded-lg bg-red-50 px-3 py-2 text-[11px] font-medium text-red-700 dark:bg-red-500/10 dark:text-red-300"
+                      >
+                        <AlertCircle size={13} className="mt-0.5 shrink-0" aria-hidden="true" />
+                        {demoError}
+                      </p>
+                    )}
+
+                    <button
+                      type="submit"
+                      disabled={demoEnviando}
+                      className="mt-auto inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-3 text-sm font-bold text-white shadow-lg shadow-blue-600/25 transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      <Send size={15} aria-hidden="true" />
+                      {demoEnviando ? 'Enviando...' : 'Solicitar Demostración'}
+                    </button>
+                  </form>
+                )}
+              </article>
+            </div>
+
+            <div className="flex flex-col items-center justify-between gap-2 border-t border-slate-200 p-5 dark:border-slate-700 sm:flex-row sm:px-6">
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                ¿Ya tienes una cuenta? Usa el formulario de inicio de sesión.
+              </p>
+              <button
+                type="button"
+                onClick={() => setPlanesAbiertos(false)}
+                className="text-xs font-bold text-blue-600 hover:text-blue-700 dark:text-blue-400"
+              >
+                Volver al login
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <RegistroUsuario
+        key={registroAbierto ? 'registro-abierto' : 'registro-cerrado'}
+        open={registroAbierto}
+        onClose={() => setRegistroAbierto(false)}
+      />
     </div>
   );
 }

@@ -13,6 +13,9 @@ import {
   CircleDashed,
   CalendarDays,
   X,
+  Car,
+  UserRound,
+  Hash,
 } from 'lucide-react';
 import { getMyWorkItems, updateItemStatus } from '../servicios/ordenesTrabajoServicio';
 import type { WorkOrderItem } from '../servicios/ordenesTrabajoServicio';
@@ -23,12 +26,23 @@ import { usePermissions } from '../contexto/ContextoPermisos';
 import usePagination from '../hooks/usePaginacion';
 import EncabezadoModulo from '../componentes/interfaz/EncabezadoModulo';
 import Pagination from '../componentes/interfaz/Paginacion';
+import ResponsiveTable from '../componentes/interfaz/TablaAdaptable';
+import type { ResponsiveColumn } from '../componentes/interfaz/TablaAdaptable';
+import SelectorVista from '../componentes/interfaz/SelectorVista';
+import type { ModoVista } from '../componentes/interfaz/SelectorVista';
 import TarjetaMetrica from '../componentes/interfaz/TarjetaMetrica';
 
 const STATUS_META: Record<string, { label: string; color: string; dot: string }> = {
   PENDING: { label: 'Pendiente', color: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300', dot: 'bg-slate-400' },
   IN_PROGRESS: { label: 'En progreso', color: 'bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300', dot: 'bg-blue-500' },
   COMPLETED: { label: 'Completado', color: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300', dot: 'bg-emerald-500' },
+};
+
+const PRIORITY_META: Record<string, { label: string; cls: string }> = {
+  URGENTE: { label: 'Urgente', cls: 'bg-red-50 text-red-700 dark:bg-red-500/15 dark:text-red-300' },
+  ALTA: { label: 'Alta', cls: 'bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300' },
+  NORMAL: { label: 'Normal', cls: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300' },
+  BAJA: { label: 'Baja', cls: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300' },
 };
 
 export default function MyWork() {
@@ -40,7 +54,8 @@ export default function MyWork() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
-  const [filter, setFilter] = useState<'ALL' | 'PENDING' | 'IN_PROGRESS' | 'COMPLETED'>('ALL');
+  const [filter, setFilter] = useState<'ALL' | 'PENDING' | 'IN_PROGRESS' | 'COMPLETED'>('PENDING');
+  const [vista, setVista] = useState<ModoVista>('tarjetas');
 
   const mechanicId = user?.id || 0;
 
@@ -103,7 +118,7 @@ export default function MyWork() {
     try {
       const updated = await updateItemStatus(item.id, next);
       setItems((prev) => prev.map((i) => (i.id === item.id ? { ...i, ...updated } : i)));
-      const meta = STATUS_META[next];
+      const meta = STATUS_META[next] || STATUS_META.PENDING;
       toast.success('Estado actualizado', `El trabajo quedó "${meta.label}".`);
     } catch {
       toast.error('Error', 'No se pudo cambiar el estado del trabajo.');
@@ -127,6 +142,102 @@ export default function MyWork() {
     { key: 'COMPLETED', label: 'Completados', value: counts.COMPLETED, icon: CheckCircle2, tone: 'emerald' },
   ];
 
+  const workColumns: ResponsiveColumn<WorkOrderItem>[] = [
+    {
+      key: 'work',
+      header: 'Trabajo',
+      render: (item) => {
+        const fromAppointment = Boolean(item.workOrder?.appointmentId);
+        return (
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <p className="truncate text-xs font-bold text-slate-800 dark:text-slate-100">{item.description}</p>
+              {fromAppointment && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-blue-700 dark:bg-blue-500/15 dark:text-blue-300">
+                  <CalendarDays size={9} /> Desde cita
+                </span>
+              )}
+            </div>
+            <p className="font-mono text-[11px] text-slate-400">{item.workOrder?.orderNumber || 'Sin orden'}</p>
+          </div>
+        );
+      },
+    },
+    {
+      key: 'context',
+      header: 'Cliente / Vehículo',
+      render: (item) => (
+        <div className="min-w-0 text-[11px] text-slate-500 dark:text-slate-400">
+          <p className="truncate">
+            {item.workOrder?.customer
+              ? `${item.workOrder.customer.firstName} ${item.workOrder.customer.lastName}`.trim()
+              : 'Sin cliente'}
+          </p>
+          <p className="truncate">{item.workOrder?.vehicle?.plate || 'Sin vehículo'}</p>
+        </div>
+      ),
+    },
+    {
+      key: 'priority',
+      header: 'Prioridad',
+      render: (item) => {
+        const meta = PRIORITY_META[(item.workOrder?.priority || 'NORMAL').toUpperCase()] || PRIORITY_META.NORMAL;
+        return <span className={cn('inline-flex rounded-full px-2 py-0.5 text-[11px] font-bold', meta.cls)}>{meta.label}</span>;
+      },
+    },
+    {
+      key: 'status',
+      header: 'Estado',
+      render: (item) => {
+        const meta = STATUS_META[item.status] || STATUS_META.PENDING;
+        return (
+          <span className={cn('inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold', meta.color)}>
+            <span className={cn('h-1.5 w-1.5 rounded-full', meta.dot)} />
+            {meta.label}
+          </span>
+        );
+      },
+    },
+    {
+      key: 'amount',
+      header: 'Importe',
+      className: 'md:text-right',
+      render: (item) => (
+        <span className="text-xs font-bold tabular-nums text-slate-800 dark:text-slate-100">
+          {((item.price || 0) * (item.quantity || 1)).toLocaleString('es-PE', { style: 'currency', currency: 'PEN' })}
+        </span>
+      ),
+    },
+    {
+      key: 'actions',
+      header: '',
+      render: (item) => (
+        <div className="flex justify-end gap-1">
+          {canChangeStatus && canCancelProgress(item) && (
+            <button type="button" onClick={() => void changeStatus(item, 'PENDING')} className="rounded-lg border border-slate-200 p-1.5 text-slate-500 transition hover:bg-slate-50 dark:border-slate-700" title="Pausar" aria-label={`Pausar ${item.description}`}>
+              <Pause size={14} />
+            </button>
+          )}
+          {canChangeStatus && canStart(item) && (
+            <button type="button" onClick={() => void changeStatus(item, 'IN_PROGRESS')} className="rounded-lg bg-blue-600 p-1.5 text-white transition hover:bg-blue-500" title="Iniciar" aria-label={`Iniciar ${item.description}`}>
+              <Play size={14} />
+            </button>
+          )}
+          {canChangeStatus && canFinish(item) && (
+            <button type="button" onClick={() => void changeStatus(item, 'COMPLETED')} className="rounded-lg bg-emerald-600 p-1.5 text-white transition hover:bg-emerald-500" title="Completar" aria-label={`Completar ${item.description}`}>
+              <CheckCircle2 size={14} />
+            </button>
+          )}
+          {item.status === 'COMPLETED' && (
+            <span className="inline-flex items-center gap-1 px-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+              <ChevronRight size={12} /> Finalizado
+            </span>
+          )}
+        </div>
+      ),
+    },
+  ];
+
   return (
     <div className="space-y-6">
       <EncabezadoModulo
@@ -145,7 +256,7 @@ export default function MyWork() {
           </button>
         )}
         meta={(
-          <span className="rounded-full bg-blue-50 px-2.5 py-1 text-[10px] font-semibold text-blue-700 dark:bg-blue-500/15 dark:text-blue-300">
+          <span className="rounded-full bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-blue-700 dark:bg-blue-500/15 dark:text-blue-300">
             {counts.PENDING} pendiente(s) · {counts.IN_PROGRESS} en proceso
           </span>
         )}
@@ -162,6 +273,45 @@ export default function MyWork() {
             active={filter === card.key}
             onClick={() => setFilter(card.key)}
           />
+        ))}
+      </div>
+
+      <div
+        role="tablist"
+        aria-label="Filtrar mis trabajos"
+        className="flex flex-wrap gap-1 rounded-2xl border border-slate-200 bg-white p-1 shadow-sm dark:border-slate-700 dark:bg-slate-900"
+      >
+        {[
+          { key: 'PENDING' as const, label: 'Pendientes', count: counts.PENDING },
+          { key: 'IN_PROGRESS' as const, label: 'En progreso', count: counts.IN_PROGRESS },
+          { key: 'COMPLETED' as const, label: 'Completados', count: counts.COMPLETED },
+          { key: 'ALL' as const, label: 'Todos', count: counts.ALL },
+        ].map((tab) => (
+          <button
+            key={tab.key}
+            type="button"
+            role="tab"
+            aria-selected={filter === tab.key}
+            onClick={() => setFilter(tab.key)}
+            className={cn(
+              'inline-flex flex-1 items-center justify-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold transition sm:flex-none',
+              filter === tab.key
+                ? 'bg-blue-600 text-white shadow-sm shadow-blue-600/20 dark:bg-blue-500 dark:text-white'
+                : 'text-slate-500 hover:bg-slate-50 hover:text-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200'
+            )}
+          >
+            {tab.label}
+            <span
+              className={cn(
+                'rounded-full px-1.5 py-0.5 text-[11px] font-bold',
+                filter === tab.key
+                  ? 'bg-white/20 text-white'
+                  : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
+              )}
+            >
+              {tab.count}
+            </span>
+          </button>
         ))}
       </div>
 
@@ -189,7 +339,7 @@ export default function MyWork() {
               {counts.COMPLETED} de {counts.ALL} trabajos completados
             </p>
           </div>
-          <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
+          <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-bold tabular-nums text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
             {progress}%
           </span>
         </div>
@@ -225,6 +375,7 @@ export default function MyWork() {
         <span className="text-sm font-medium text-slate-500 dark:text-slate-400">
           {filtered.length} {filtered.length === 1 ? 'trabajo' : 'trabajos'}
         </span>
+        <SelectorVista vista={vista} onChange={setVista} />
       </div>
 
       {loading ? (
@@ -234,7 +385,7 @@ export default function MyWork() {
           ))}
         </div>
       ) : filtered.length === 0 ? (
-        <div className="rounded-3xl border border-dashed border-slate-200 bg-white py-16 text-center dark:border-slate-700 dark:bg-slate-900">
+        <div className="rounded-2xl border border-dashed border-slate-200 bg-white py-16 text-center dark:border-slate-700 dark:bg-slate-900">
           <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-full bg-slate-100 text-slate-400 dark:bg-slate-800 dark:text-slate-500">
             {filter === 'COMPLETED' ? <CheckCircle2 size={26} /> : <ClipboardCheck size={26} />}
           </div>
@@ -256,13 +407,58 @@ export default function MyWork() {
             </button>
           )}
         </div>
+      ) : vista === 'tabla' ? (
+        <>
+          <ResponsiveTable
+            columns={workColumns}
+            rows={pag.pageItems}
+            keyField={(item) => item.id}
+            emptyMessage="Sin trabajos para el filtro seleccionado."
+            pageSize={0}
+            itemLabel="trabajos"
+          />
+          <Pagination
+            className="mt-4"
+            page={pag.page}
+            pageCount={pag.pageCount}
+            onChange={pag.setPage}
+            total={pag.total}
+            from={pag.from}
+            to={pag.to}
+            itemLabel="trabajos"
+          />
+        </>
       ) : (
         <>
           <div className="grid gap-4 lg:grid-cols-2">
             {pag.pageItems.map((item) => {
-              const meta = STATUS_META[item.status];
+              const meta = STATUS_META[item.status] || STATUS_META.PENDING;
               const price = item.price || 0;
               const total = price * (item.quantity || 1);
+              const order = item.workOrder;
+              const fromAppointment = Boolean(order?.appointmentId);
+              const priority =
+                PRIORITY_META[(order?.priority || 'NORMAL').toUpperCase()] || PRIORITY_META.NORMAL;
+              const vehicleLabel = order?.vehicle
+                ? [order.vehicle.plate, order.vehicle.brand, order.vehicle.model]
+                    .filter(Boolean)
+                    .join(' · ')
+                : 'Sin vehículo';
+              const customerName = order?.customer
+                ? `${order.customer.firstName ?? ''} ${order.customer.lastName ?? ''}`.trim()
+                : '';
+              const startLabel = item.startDate
+                ? new Date(item.startDate).toLocaleDateString('es-ES', {
+                    day: '2-digit',
+                    month: 'short',
+                  })
+                : 'Sin iniciar';
+              const footerText =
+                item.status === 'COMPLETED' && item.endDate
+                  ? `Completado el ${new Date(item.endDate).toLocaleDateString('es-ES')}`
+                  : item.status === 'IN_PROGRESS'
+                    ? 'Trabajo en curso'
+                    : 'Listo para iniciar';
               const accent =
                 item.status === 'COMPLETED'
                   ? 'bg-emerald-500'
@@ -272,65 +468,127 @@ export default function MyWork() {
               return (
                 <article
                   key={item.id}
-                  className="group relative overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md dark:border-slate-700 dark:bg-slate-900"
+                  className={cn(
+                    'group relative overflow-hidden rounded-2xl border bg-white shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-lg dark:bg-slate-900',
+                    fromAppointment
+                      ? 'border-blue-300 dark:border-blue-500/50'
+                      : 'border-slate-200 dark:border-slate-700'
+                  )}
                 >
-                  <span className={cn('absolute inset-y-0 left-0 w-1', accent)} />
-                  <div className="p-4 pl-5 sm:p-5 sm:pl-6">
+                  <span className={cn('absolute inset-x-0 top-0 h-1', accent)} />
+                  <div className="p-5">
                     <div className="flex items-start justify-between gap-3">
-                      <div className="flex min-w-0 items-center gap-3">
-                        <span className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-xl', meta.color)}>
+                      <div className="flex min-w-0 items-start gap-3">
+                        <span
+                          className={cn(
+                            'flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl',
+                            meta.color
+                          )}
+                        >
                           {item.status === 'COMPLETED' ? (
-                            <CheckCircle2 size={19} />
+                            <CheckCircle2 size={20} />
                           ) : item.status === 'IN_PROGRESS' ? (
-                            <Clock size={19} />
+                            <Clock size={20} />
                           ) : (
-                            <Package size={19} />
+                            <Package size={20} />
                           )}
                         </span>
                         <div className="min-w-0">
-                          <p className="truncate font-semibold text-slate-900 dark:text-white">{item.description}</p>
-                          <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                            <span className="rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-500 dark:bg-slate-800 dark:text-slate-400">
-                              {item.workOrder?.orderNumber || 'Sin orden'}
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <h3
+                              className="truncate text-[15px] font-bold text-slate-900 dark:text-white"
+                              title={item.description}
+                            >
+                              {item.description}
+                            </h3>
+                            {fromAppointment && (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-blue-700 ring-1 ring-blue-200/70 dark:bg-blue-500/15 dark:text-blue-300 dark:ring-blue-500/20">
+                                <CalendarDays size={9} /> Desde cita
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400">
+                            <span className="inline-flex items-center gap-1 font-mono font-semibold text-slate-600 dark:text-slate-300">
+                              <Hash size={10} />
+                              {order?.orderNumber || 'Sin orden'}
                             </span>
-                            <span className="text-[11px] text-slate-400 dark:text-slate-500">
-                              Cant. {item.quantity || 1}
+                            <span className="text-slate-300 dark:text-slate-600">·</span>
+                            <span className="inline-flex items-center gap-1">
+                              <Car size={11} />
+                              {vehicleLabel}
                             </span>
-                            <span className="flex items-center gap-1 text-[11px] text-slate-400 dark:text-slate-500">
-                              <CalendarDays size={11} />
-                              {item.startDate
-                                ? new Date(item.startDate).toLocaleDateString('es-ES')
-                                : 'Sin fecha de inicio'}
-                            </span>
+                            {customerName && (
+                              <>
+                                <span className="text-slate-300 dark:text-slate-600">·</span>
+                                <span className="inline-flex items-center gap-1">
+                                  <UserRound size={11} />
+                                  {customerName}
+                                </span>
+                              </>
+                            )}
                           </div>
                         </div>
                       </div>
-                      <span className={cn('inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold', meta.color)}>
+                      <span
+                        className={cn(
+                          'inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold',
+                          meta.color
+                        )}
+                      >
                         <span className={cn('h-1.5 w-1.5 rounded-full', meta.dot)} />
                         {meta.label}
                       </span>
                     </div>
 
-                    <div className="mt-4 inline-flex items-baseline gap-1 rounded-xl bg-slate-50 px-3 py-2 dark:bg-slate-800/60">
-                      <span className="text-lg font-bold text-slate-900 dark:text-white">
-                        {(total || 0).toLocaleString('es-PE', { style: 'currency', currency: 'PEN' })}
-                      </span>
-                      <span className="text-[11px] text-slate-400 dark:text-slate-500">mano de obra / repuesto</span>
+                    <div className="mt-4 grid grid-cols-3 gap-2">
+                      <div className="rounded-xl border border-slate-100 bg-slate-50/70 px-2.5 py-2 dark:border-slate-800 dark:bg-slate-800/40">
+                        <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500 dark:text-slate-400">
+                          Prioridad
+                        </p>
+                        <span
+                          className={cn(
+                            'mt-1 inline-flex rounded-full px-2 py-0.5 text-[11px] font-bold',
+                            priority.cls
+                          )}
+                        >
+                          {priority.label}
+                        </span>
+                      </div>
+                      <div className="rounded-xl border border-slate-100 bg-slate-50/70 px-2.5 py-2 dark:border-slate-800 dark:bg-slate-800/40">
+                        <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500 dark:text-slate-400">
+                          Cantidad
+                        </p>
+                        <p className="mt-1 text-sm font-bold tabular-nums text-slate-800 dark:text-slate-100">
+                          {item.quantity || 1}
+                        </p>
+                      </div>
+                      <div className="rounded-xl border border-slate-100 bg-slate-50/70 px-2.5 py-2 dark:border-slate-800 dark:bg-slate-800/40">
+                        <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500 dark:text-slate-400">
+                          Inicio
+                        </p>
+                        <p className="mt-1 truncate text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                          {startLabel}
+                        </p>
+                      </div>
                     </div>
 
-                    <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
-                      <span className="text-[11px] text-slate-400 dark:text-slate-500">
-                        {item.status === 'COMPLETED' && item.endDate
-                          ? `Completado el ${new Date(item.endDate).toLocaleDateString('es-ES')}`
-                          : item.status === 'IN_PROGRESS'
-                            ? 'Trabajo en curso'
-                            : 'Listo para iniciar'}
-                      </span>
+                    <div className="mt-4 flex flex-wrap items-end justify-between gap-3 rounded-xl bg-slate-50/80 px-3.5 py-3 dark:bg-slate-800/50">
+                      <div>
+                        <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500 dark:text-slate-400">
+                          Importe
+                        </p>
+                        <p className="text-xl font-extrabold tabular-nums text-slate-900 dark:text-white">
+                          {total.toLocaleString('es-PE', { style: 'currency', currency: 'PEN' })}
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-slate-400 dark:text-slate-500">
+                          {footerText}
+                        </p>
+                      </div>
                       <div className="flex items-center gap-2">
                         {canChangeStatus && canCancelProgress(item) && (
                           <button
                             onClick={() => changeStatus(item, 'PENDING')}
-                            className="flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800/40"
+                            className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/40"
                           >
                             <Pause size={13} /> Pausar
                           </button>
@@ -338,7 +596,7 @@ export default function MyWork() {
                         {canChangeStatus && canStart(item) && (
                           <button
                             onClick={() => changeStatus(item, 'IN_PROGRESS')}
-                            className="flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-blue-500"
+                            className="flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-500"
                           >
                             <Play size={13} /> Iniciar
                           </button>
@@ -346,7 +604,7 @@ export default function MyWork() {
                         {canChangeStatus && canFinish(item) && (
                           <button
                             onClick={() => changeStatus(item, 'COMPLETED')}
-                            className="flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-500"
+                            className="flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-500"
                           >
                             <CheckCircle2 size={13} /> Completar
                           </button>

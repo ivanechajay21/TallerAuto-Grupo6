@@ -45,13 +45,13 @@ export default function Pagination({
   itemLabel = 'registros',
   className,
 }: PaginationProps) {
-  if (pageCount <= 1) return null;
+  if (pageCount <= 0) return null;
 
   const mostrando =
     typeof total === 'number' && typeof from === 'number' && typeof to === 'number';
 
   const baseBtn =
-    'inline-flex h-9 min-w-9 items-center justify-center rounded-full px-3 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40';
+    'inline-flex h-9 min-w-9 items-center justify-center rounded-full px-3 text-sm font-medium tabular-nums transition-colors disabled:cursor-not-allowed disabled:opacity-40';
 
   return (
     <div
@@ -61,7 +61,7 @@ export default function Pagination({
       )}
     >
       {mostrando && (
-        <p className="text-xs text-slate-500 dark:text-slate-400">
+        <p className="text-xs tabular-nums text-slate-500 dark:text-slate-400">
           Mostrando{' '}
           <span className="font-semibold text-slate-700 dark:text-slate-200">
             {from}–{to}
@@ -101,7 +101,7 @@ export default function Pagination({
               className={cn(
                 baseBtn,
                 p === page
-                  ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-sm shadow-blue-600/30'
+                  ? 'bg-gradient-to-r from-blue-600 to-blue-500 text-white shadow-sm shadow-blue-600/30'
                   : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white'
               )}
             >

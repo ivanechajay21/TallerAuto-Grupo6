@@ -19,6 +19,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import java.util.List;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -26,6 +27,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(controllers = ReposicionController.class)
@@ -108,5 +110,30 @@ class ReposicionControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"items\":[{\"productId\":1,\"quantity\":2}]}"))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("PUT /api/reposicion/solicitudes/{id} con COMPRAS:EDITAR devuelve 200")
+    @WithMockUser(authorities = "COMPRAS:EDITAR")
+    void actualizar_ok() throws Exception {
+        when(service.actualizarSolicitudDto(eq(5L), any()))
+                .thenReturn(mock(ComprasResponses.SolicitudCompraResponse.class));
+
+        mockMvc.perform(put("/api/reposicion/solicitudes/5")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"notes\":\"Ajuste\",\"items\":[{\"productId\":1,\"quantity\":3}]}"))
+                .andExpect(status().isOk());
+        verify(service).actualizarSolicitudDto(eq(5L), any());
+    }
+
+    @Test
+    @DisplayName("PUT /api/reposicion/solicitudes/{id} sin COMPRAS:EDITAR devuelve 403")
+    @WithMockUser(authorities = "COMPRAS:VER")
+    void actualizar_sinPermiso_403() throws Exception {
+        mockMvc.perform(put("/api/reposicion/solicitudes/5")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"notes\":\"Ajuste\",\"items\":[{\"productId\":1,\"quantity\":3}]}"))
+                .andExpect(status().isForbidden());
+        verify(service, never()).actualizarSolicitudDto(any(), any());
     }
 }

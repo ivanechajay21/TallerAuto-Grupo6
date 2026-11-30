@@ -18,6 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -133,5 +134,20 @@ class ProveedorServiceTest {
         assertFalse(proveedor.getActive());
         verify(auditoriaService).registrar("DELETE", "PROVEEDOR", 3L,
                 "Proveedor desactivado: Repuestos Andinos");
+    }
+
+    @Test
+    @DisplayName("reactivar vuelve a habilitar un proveedor inactivo")
+    void reactivar_ok() {
+        Proveedor proveedor = proveedor();
+        proveedor.setActive(false);
+        when(proveedorRepository.findById(3L)).thenReturn(Optional.of(proveedor));
+        when(proveedorRepository.save(proveedor)).thenReturn(proveedor);
+
+        service.reactivar(3L);
+
+        assertTrue(proveedor.getActive());
+        verify(auditoriaService).registrar("UPDATE", "PROVEEDOR", 3L,
+                "Proveedor reactivado: Repuestos Andinos");
     }
 }

@@ -1,7 +1,9 @@
 package com.sigtm.backend.service;
 
+import com.sigtm.backend.dto.ActualizarPlanCompraRequest;
 import com.sigtm.backend.dto.CrearPlanCompraRequest;
 import com.sigtm.backend.dto.RegistrarPronosticoDemandaRequest;
+import com.sigtm.backend.exception.BusinessConflictException;
 import com.sigtm.backend.exception.ResourceNotFoundException;
 import com.sigtm.backend.model.*;
 import com.sigtm.backend.repository.*;
@@ -12,6 +14,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -178,12 +181,133 @@ class PlanificacionAbastecimientoServiceTest {
     }
 
     @Test
+    void actualizaPlanEnBorradorReemplazandoLineasYConservandoPronostico() {
+        Producto filtro = producto(1L, "FILTRO", 3);
+        Producto bujia = producto(2L, "BUJIA", 9);
+        PlanCompra plan = PlanCompra.builder().id(40L).code("PC-202611-ABC").period("2026-11")
+                .status("BORRADOR").notes("Anterior").build();
+        plan.getItems().add(DetallePlanCompra.builder().plan(plan).product(filtro).suggestedQuantity(5)
+                .stockAtPlanning(1).forecastQuantity(10).build());
+        when(planes.findById(40L)).thenReturn(Optional.of(plan));
+        when(productos.findById(1L)).thenReturn(Optional.of(filtro));
+        when(productos.findById(2L)).thenReturn(Optional.of(bujia));
+        when(planes.saveAndFlush(plan)).thenReturn(plan);
+
+        PlanCompra saved = service().actualizarPlan(40L, new ActualizarPlanCompraRequest("2026-12", "Actualizado",
+                List.of(new ActualizarPlanCompraRequest.Item(1L, 8),
+                        new ActualizarPlanCompraRequest.Item(2L, 4))));
+
+        assertEquals("2026-12", saved.getPeriod());
+        assertEquals("Actualizado", saved.getNotes());
+        assertEquals("BORRADOR", saved.getStatus());
+        assertEquals(2, saved.getItems().size());
+        DetallePlanCompra filtroActualizado = saved.getItems().stream()
+                .filter(line -> line.getProduct().getId().equals(1L)).findFirst().orElseThrow();
+        assertEquals(8, filtroActualizado.getSuggestedQuantity());
+        assertEquals(3, filtroActualizado.getStockAtPlanning());
+        assertEquals(10, filtroActualizado.getForecastQuantity());
+        DetallePlanCompra bujiaNueva = saved.getItems().stream()
+                .filter(line -> line.getProduct().getId().equals(2L)).findFirst().orElseThrow();
+        assertEquals(4, bujiaNueva.getSuggestedQuantity());
+        assertEquals(9, bujiaNueva.getStockAtPlanning());
+        assertEquals(0, bujiaNueva.getForecastQuantity());
+        verify(auditoria).registrar(eq("UPDATE"), eq("PLAN_COMPRA"), eq(40L), contains("2 línea"));
+    }
+
+    @Test
+    void noActualizaPlanFueraDeBorrador() {
+        PlanCompra plan = PlanCompra.builder().id(41L).code("PC-202611-XYZ").period("2026-11")
+                .status("CONVERTIDO").build();
+        when(planes.findById(41L)).thenReturn(Optional.of(plan));
+
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class, () -> service().actualizarPlan(
+                41L, new ActualizarPlanCompraRequest("2026-12", null,
+                        List.of(new ActualizarPlanCompraRequest.Item(1L, 2)))));
+
+        assertTrue(error.getMessage().contains("BORRADOR"));
+        verify(planes, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void rechazaProductoInactivoAlActualizarPlan() {
+        Producto inactivo = producto(3L, "VIEJO", 2);
+        inactivo.setActive(false);
+        PlanCompra plan = PlanCompra.builder().id(42L).code("PC-202611-DEF").period("2026-11")
+                .status("BORRADOR").build();
+        when(planes.findById(42L)).thenReturn(Optional.of(plan));
+        when(productos.findById(3L)).thenReturn(Optional.of(inactivo));
+
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class, () -> service().actualizarPlan(
+                42L, new ActualizarPlanCompraRequest("2026-11", null,
+                        List.of(new ActualizarPlanCompraRequest.Item(3L, 2)))));
+
+        assertTrue(error.getMessage().contains("inactivo"));
+        verify(planes, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void eliminaPlanBorradorSinSolicitudAsociada() {
+        PlanCompra plan = PlanCompra.builder().id(43L).code("PC-202611-GHI").period("2026-11")
+                .status("BORRADOR").build();
+        when(planes.findById(43L)).thenReturn(Optional.of(plan));
+        when(solicitudes.findAllByOrderByRequestedAtDesc()).thenReturn(List.of());
+
+        service().eliminarPlan(43L);
+
+        verify(planes).delete(plan);
+        verify(auditoria).registrar(eq("DELETE"), eq("PLAN_COMPRA"), eq(43L), contains("PC-202611-GHI"));
+    }
+
+    @Test
+    void noEliminaPlanConvertidoNiConSolicitudAsociada() {
+        PlanCompra convertido = PlanCompra.builder().id(44L).code("PC-202611-JKL").period("2026-11")
+                .status("CONVERTIDO").build();
+        when(planes.findById(44L)).thenReturn(Optional.of(convertido));
+        assertThrows(BusinessConflictException.class, () -> service().eliminarPlan(44L));
+
+        PlanCompra conSolicitud = PlanCompra.builder().id(45L).code("PC-202611-MNO").period("2026-11")
+                .status("BORRADOR").build();
+        SolicitudCompra solicitud = SolicitudCompra.builder().id(90L).code("SC-PL-ABC")
+                .requestedAt(LocalDateTime.now()).status("PENDIENTE")
+                .notes("Generada desde PC-202611-MNO: revisión mensual").build();
+        when(planes.findById(45L)).thenReturn(Optional.of(conSolicitud));
+        when(solicitudes.findAllByOrderByRequestedAtDesc()).thenReturn(List.of(solicitud));
+        BusinessConflictException error = assertThrows(BusinessConflictException.class,
+                () -> service().eliminarPlan(45L));
+
+        assertTrue(error.getMessage().contains("solicitud"));
+        verify(planes, never()).delete(any());
+    }
+
+    @Test
     void fallaConProductoOPlanInexistente() {
         when(productos.findById(99L)).thenReturn(Optional.empty());
         assertThrows(ResourceNotFoundException.class, () -> service().registrarPronostico(99L,
                 new RegistrarPronosticoDemandaRequest("2026-11", 1, 0, null)));
         when(planes.findById(77L)).thenReturn(Optional.empty());
         assertThrows(ResourceNotFoundException.class, () -> service().convertirEnSolicitud(77L));
+    }
+
+    @Test
+    void eliminaPronosticoExistenteYAudita() {
+        Producto producto = producto(3L, "ACE-3", 4);
+        PronosticoDemanda forecast = PronosticoDemanda.builder().id(9L).product(producto).period("2026-11")
+                .forecastQuantity(12).safetyStock(3).build();
+        when(pronosticos.findById(9L)).thenReturn(Optional.of(forecast));
+
+        service().eliminarPronostico(9L);
+
+        verify(pronosticos).delete(forecast);
+        verify(auditoria).registrar(eq("DELETE"), eq("PRONOSTICO_DEMANDA"), eq(9L), contains("2026-11"));
+    }
+
+    @Test
+    void noEliminaPronosticoInexistente() {
+        when(pronosticos.findById(99L)).thenReturn(Optional.empty());
+
+        assertThrows(ResourceNotFoundException.class, () -> service().eliminarPronostico(99L));
+
+        verify(pronosticos, never()).delete(any());
     }
 
     private Producto producto(Long id, String code, int stock) {

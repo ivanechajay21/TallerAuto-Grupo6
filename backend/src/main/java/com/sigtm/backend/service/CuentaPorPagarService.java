@@ -2,6 +2,7 @@ package com.sigtm.backend.service;
 
 import com.sigtm.backend.dto.ComprasResponses;
 import com.sigtm.backend.dto.CrearFacturaProveedorRequest;
+import com.sigtm.backend.dto.ActualizarFacturaProveedorRequest;
 import com.sigtm.backend.dto.RegistrarPagoProveedorRequest;
 import com.sigtm.backend.exception.DuplicateResourceException;
 import com.sigtm.backend.exception.ResourceNotFoundException;
@@ -82,6 +83,78 @@ public class CuentaPorPagarService {
     @Transactional
     public ComprasResponses.FacturaProveedorResponse pagarDto(Long id, RegistrarPagoProveedorRequest request) {
         return toResponse(pagarEntity(id, request));
+    }
+
+    /**
+     * Actualiza los datos de una cuenta por pagar pendiente o parcial.
+     *
+     * <p>Se permite editar facturas en estado {@code PENDIENTE} o {@code PARCIAL},
+     * incluso si ya tienen pagos registrados. No se editan facturas {@code PAGADA}
+     * ni {@code ANULADA}. La orden de compra asociada y los pagos no cambian.</p>
+     *
+     * <p>Se validan el número único, las fechas y el total. El total no puede ser
+     * menor a la suma de los pagos registrados; el saldo se recalcula como
+     * {@code total - pagado} y el estado se ajusta según ese saldo:
+     * {@code PAGADA} si el saldo es cero, {@code PARCIAL} si hay pagos y
+     * {@code PENDIENTE} en caso contrario.</p>
+     *
+     * @param id      identificador de la factura
+     * @param request nuevos datos editables
+     * @return la factura persistida con su saldo y estado recalculados
+     * @throws ResourceNotFoundException si la factura no existe
+     * @throws IllegalArgumentException  si la factura está pagada o anulada, el total es menor a los pagos o los datos no son válidos
+     * @throws DuplicateResourceException si el número ya pertenece a otra factura
+     */
+    @Transactional
+    public FacturaProveedor actualizar(Long id, ActualizarFacturaProveedorRequest request) {
+        FacturaProveedor invoice = invoices.findByIdForUpdate(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Factura de proveedor no encontrada"));
+        if (!Set.of("PENDIENTE", "PARCIAL").contains(invoice.getStatus())) {
+            throw new IllegalArgumentException("Solo se pueden editar cuentas por pagar pendientes o parciales; la factura "
+                    + invoice.getNumber() + " está en estado " + invoice.getStatus());
+        }
+        if (request == null || request.number() == null || request.number().isBlank()) {
+            throw new IllegalArgumentException("El número de factura es obligatorio");
+        }
+        if (request.issueDate() == null || request.dueDate() == null) {
+            throw new IllegalArgumentException("Las fechas de emisión y vencimiento son obligatorias");
+        }
+        if (request.dueDate().isBefore(request.issueDate())) {
+            throw new IllegalArgumentException("La fecha de vencimiento no puede ser anterior a la emisión");
+        }
+        if (request.total() == null || request.total().signum() <= 0) {
+            throw new IllegalArgumentException("El total de la factura debe ser mayor a cero");
+        }
+        String number = request.number().trim();
+        invoices.findByNumber(number)
+                .filter(other -> !other.getId().equals(invoice.getId()))
+                .ifPresent(other -> {
+                    throw new DuplicateResourceException("Número de factura de proveedor duplicado");
+                });
+        BigDecimal paid = payments.findBySupplierInvoiceIdOrderByPaidAtDesc(id).stream()
+                .map(PagoProveedor::getAmount)
+                .filter(amount -> amount != null)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        if (request.total().compareTo(paid) < 0) {
+            throw new IllegalArgumentException("El total de la factura no puede ser menor a los pagos registrados");
+        }
+        BigDecimal balance = request.total().subtract(paid);
+        invoice.setNumber(number);
+        invoice.setIssueDate(request.issueDate());
+        invoice.setDueDate(request.dueDate());
+        invoice.setTotal(request.total());
+        invoice.setBalance(balance);
+        invoice.setStatus(balance.signum() == 0 ? "PAGADA" : paid.signum() > 0 ? "PARCIAL" : "PENDIENTE");
+        FacturaProveedor guardada = invoices.save(invoice);
+        audit.registrar("UPDATE", "FACTURA_PROVEEDOR", guardada.getId(),
+                "Factura proveedor " + guardada.getNumber() + " actualizada");
+        return guardada;
+    }
+
+    /** Variante DTO de {@link #actualizar(Long, ActualizarFacturaProveedorRequest)}. */
+    @Transactional
+    public ComprasResponses.FacturaProveedorResponse actualizarDto(Long id, ActualizarFacturaProveedorRequest request) {
+        return toResponse(actualizar(id, request));
     }
 
     @Transactional

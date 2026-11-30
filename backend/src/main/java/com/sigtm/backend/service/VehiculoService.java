@@ -221,8 +221,37 @@ public class VehiculoService {
     @Transactional
     public Vehiculo actualizarVehiculo(Long id, Vehiculo detallesVehiculo) {
         Vehiculo vehicle = obtenerPorId(id);
-        vehicle.setPlate(detallesVehiculo.getPlate());
-        vehicle.setVin(detallesVehiculo.getVin());
+
+        String nuevaPlaca = detallesVehiculo.getPlate() == null
+                ? null : detallesVehiculo.getPlate().trim();
+        if (nuevaPlaca != null && !nuevaPlaca.isBlank()) {
+            if (!nuevaPlaca.equalsIgnoreCase(vehicle.getPlate())) {
+                vehiculoRepository.findByPlate(nuevaPlaca).ifPresent(existente -> {
+                    if (!existente.getId().equals(id)) {
+                        throw new DuplicateResourceException(
+                                "El vehículo con placa " + nuevaPlaca + " ya existe.");
+                    }
+                });
+                vehicle.setPlate(nuevaPlaca);
+            }
+        }
+
+        String nuevoVin = detallesVehiculo.getVin() == null
+                ? null : detallesVehiculo.getVin().trim();
+        if (nuevoVin != null) {
+            if (nuevoVin.isBlank()) {
+                vehicle.setVin(null);
+            } else if (!nuevoVin.equalsIgnoreCase(vehicle.getVin())) {
+                vehiculoRepository.findByVin(nuevoVin).ifPresent(existente -> {
+                    if (!existente.getId().equals(id)) {
+                        throw new DuplicateResourceException(
+                                "El VIN " + nuevoVin + " ya está registrado en otro vehículo.");
+                    }
+                });
+                vehicle.setVin(nuevoVin);
+            }
+        }
+
         vehicle.setBrand(detallesVehiculo.getBrand());
         vehicle.setModel(detallesVehiculo.getModel());
         vehicle.setYear(detallesVehiculo.getYear());
@@ -231,7 +260,9 @@ public class VehiculoService {
         vehicle.setFuelType(detallesVehiculo.getFuelType());
         vehicle.setTransmission(detallesVehiculo.getTransmission());
         vehicle.setCurrentMileage(detallesVehiculo.getCurrentMileage());
-        vehicle.setActive(detallesVehiculo.getActive());
+        if (detallesVehiculo.getActive() != null) {
+            vehicle.setActive(detallesVehiculo.getActive());
+        }
         vehicle.setObservations(detallesVehiculo.getObservations());
         Vehiculo guardado = vehiculoRepository.save(vehicle);
         auditoriaService.registrar("UPDATE", "VEHICULO", guardado.getId(),

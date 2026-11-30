@@ -71,12 +71,29 @@ class VehiculoServiceTest {
         Vehiculo actual = vehiculo(8L, "ABC-123", "VIN-1"); actual.setCode("VEH-000008"); actual.setCustomer(owner);
         Vehiculo changes = vehiculo(null, "XYZ-999", "VIN-2"); changes.setBrand("Toyota"); changes.setCurrentMileage(120000); changes.setActive(false);
         when(vehiculos.findById(8L)).thenReturn(Optional.of(actual)); when(vehiculos.save(actual)).thenReturn(actual);
+        when(vehiculos.findByPlate("XYZ-999")).thenReturn(Optional.empty());
+        when(vehiculos.findByVin("VIN-2")).thenReturn(Optional.empty());
 
         Vehiculo updated = service().actualizarVehiculo(8L, changes);
 
         assertEquals(owner, updated.getCustomer()); assertEquals("VEH-000008", updated.getCode());
         assertEquals("XYZ-999", updated.getPlate()); assertEquals("Toyota", updated.getBrand()); assertFalse(updated.getActive());
         verify(auditoria).registrar(eq("UPDATE"), eq("VEHICULO"), eq(8L), contains("XYZ-999"));
+    }
+
+    @Test
+    void rechazaPlacaDuplicadaAlEditar() {
+        Vehiculo actual = vehiculo(8L, "ABC-123", null);
+        actual.setCode("VEH-000008");
+        Vehiculo changes = vehiculo(null, "OTRA-1", null);
+        when(vehiculos.findById(8L)).thenReturn(Optional.of(actual));
+        when(vehiculos.findByPlate("OTRA-1"))
+                .thenReturn(Optional.of(vehiculo(9L, "OTRA-1", null)));
+
+        assertThrows(DuplicateResourceException.class,
+                () -> service().actualizarVehiculo(8L, changes));
+
+        verify(vehiculos, never()).save(any());
     }
 
     @Test

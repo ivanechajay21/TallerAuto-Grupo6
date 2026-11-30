@@ -1,4 +1,4 @@
-﻿import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Plus,
@@ -38,6 +38,8 @@ import { getVehiclesByCustomer } from '../servicios/vehiculosServicio';
 import type { Customer } from '../servicios/clientesServicio';
 import type { Vehicle } from '../servicios/vehiculosServicio';
 import { createWorkOrder } from '../servicios/ordenesTrabajoServicio';
+import { getMechanics } from '../servicios/usuariosServicio';
+import type { MechanicInfo } from '../servicios/usuariosServicio';
 import { cn } from '../lib/utilidades';
 import { useToast } from '../componentes/interfaz/Avisos';
 import { usePermissions } from '../contexto/ContextoPermisos';
@@ -47,12 +49,16 @@ import EncabezadoModulo from '../componentes/interfaz/EncabezadoModulo';
 import { CampoFormulario, SeccionFormulario, estiloCampo } from '../componentes/interfaz/Formulario';
 import SelectorFecha from '../componentes/interfaz/SelectorFecha';
 import Pagination from '../componentes/interfaz/Paginacion';
+import ResponsiveTable from '../componentes/interfaz/TablaAdaptable';
+import type { ResponsiveColumn } from '../componentes/interfaz/TablaAdaptable';
+import SelectorVista from '../componentes/interfaz/SelectorVista';
+import type { ModoVista } from '../componentes/interfaz/SelectorVista';
 import TarjetaMetrica from '../componentes/interfaz/TarjetaMetrica';
 
 const STATUS_META: Record<string, { label: string; cls: string; dot: string }> = {
   PENDING: { label: 'Pendiente', cls: 'bg-amber-50 text-amber-700 ring-amber-600/20 dark:bg-amber-500/15 dark:text-amber-300', dot: 'bg-amber-500' },
   CONFIRMED: { label: 'Confirmada', cls: 'bg-blue-50 text-blue-700 ring-blue-600/20 dark:bg-blue-500/15 dark:text-blue-300', dot: 'bg-blue-500' },
-  IN_PROCESS: { label: 'En proceso', cls: 'bg-violet-50 text-violet-700 ring-violet-600/20 dark:bg-violet-500/15 dark:text-violet-300', dot: 'bg-violet-500' },
+  IN_PROCESS: { label: 'En proceso', cls: 'bg-blue-50 text-blue-700 ring-blue-600/20 dark:bg-blue-500/15 dark:text-blue-300', dot: 'bg-blue-500' },
   COMPLETED: { label: 'Completada', cls: 'bg-emerald-50 text-emerald-700 ring-emerald-600/20 dark:bg-emerald-500/15 dark:text-emerald-300', dot: 'bg-emerald-500' },
   CANCELLED: { label: 'Cancelada', cls: 'bg-red-50 text-red-700 ring-red-600/20 dark:bg-red-500/15 dark:text-red-300', dot: 'bg-red-500' },
 };
@@ -86,6 +92,35 @@ const EMPTY_SUMMARY: AppointmentSummary = {
   history: 0,
 };
 
+/**
+ * Mecánico tal como lo devuelve la API de citas. El contrato de `citasServicio`
+ * todavía no lo declara, así que se modela aquí sin tocar el servicio.
+ */
+interface AppointmentMechanic {
+  id: number;
+  name?: string;
+  lastName?: string;
+  fullName?: string;
+}
+
+/** Cita enriquecida con el mecánico asignado que expone el backend. */
+type AppointmentWithMechanic = Appointment & { mechanic?: AppointmentMechanic };
+
+/** Cuerpo enviado al crear o editar una cita, con el mecánico opcional. */
+type AppointmentPayload = Partial<Appointment> & { mechanicId?: number | null };
+
+/** Devuelve el mecánico asignado a la cita, si la API lo informa. */
+function appointmentMechanic(appointment: Appointment): AppointmentMechanic | undefined {
+  return (appointment as AppointmentWithMechanic).mechanic;
+}
+
+/** Nombre visible del mecánico, con respaldo cuando solo llegan nombre y apellidos. */
+function mechanicLabel(mechanic: AppointmentMechanic): string {
+  const fullName = mechanic.fullName?.trim();
+  if (fullName) return fullName;
+  return `${mechanic.name ?? ''} ${mechanic.lastName ?? ''}`.trim() || 'Mecánico';
+}
+
 export default function Appointments() {
   const navigate = useNavigate();
   const { hasPermission } = usePermissions();
@@ -99,6 +134,7 @@ export default function Appointments() {
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<'proximas' | 'historial'>('proximas');
+  const [vista, setVista] = useState<ModoVista>('tarjetas');
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [totalElements, setTotalElements] = useState(0);
@@ -124,7 +160,16 @@ export default function Appointments() {
   const [custSearch, setCustSearch] = useState('');
   const [custOpen, setCustOpen] = useState(false);
 
-  const [form, setForm] = useState({ date: '', time: '', service: '', observations: '' });
+  const [mechanics, setMechanics] = useState<MechanicInfo[]>([]);
+  const [mechanicsError, setMechanicsError] = useState<string | null>(null);
+
+  const [form, setForm] = useState({
+    date: '',
+    time: '',
+    service: '',
+    observations: '',
+    mechanicId: '',
+  });
   const [saving, setSaving] = useState(false);
   const [generating, setGenerating] = useState<number | null>(null);
 
@@ -138,6 +183,18 @@ export default function Appointments() {
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [customersReloadKey]);
+
+  useEffect(() => {
+    setMechanicsError(null);
+    getMechanics()
+      .then((data) => setMechanics(Array.isArray(data) ? data : []))
+      .catch(() => {
+        setMechanics([]);
+        setMechanicsError('No se pudieron cargar los mecánicos.');
+        toast.error('Error', 'No se pudieron cargar los mecánicos.');
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     const customerId = customer?.id;
@@ -217,6 +274,24 @@ export default function Appointments() {
     );
   }, [customers, custSearch]);
 
+  const editingMechanic = editing ? appointmentMechanic(editing) : undefined;
+  // Incluye al mecánico actual aunque ya no aparezca en el listado de activos,
+  // para que la edición lo muestre precargado en lugar de "Sin asignar".
+  const mechanicOptions = useMemo<MechanicInfo[]>(() => {
+    if (!editingMechanic || mechanics.some((m) => m.id === editingMechanic.id)) {
+      return mechanics;
+    }
+    return [
+      {
+        id: editingMechanic.id,
+        name: editingMechanic.name ?? editingMechanic.fullName ?? 'Mecánico',
+        lastName: editingMechanic.lastName ?? '',
+        username: '',
+      },
+      ...mechanics,
+    ];
+  }, [mechanics, editingMechanic]);
+
   const openCreateModal = () => {
     setEditing(null);
     setCustomer(null);
@@ -224,11 +299,12 @@ export default function Appointments() {
     setVehicles([]);
     setCustSearch('');
     setCustOpen(false);
-    setForm({ date: '', time: '', service: '', observations: '' });
+    setForm({ date: '', time: '', service: '', observations: '', mechanicId: '' });
     setModalOpen(true);
   };
 
   const openEditModal = (apt: Appointment) => {
+    const assignedMechanic = appointmentMechanic(apt);
     const fullCustomer = customers.find((c) => c.id === apt.customer?.id);
     const selectedCustomer: Customer = fullCustomer ?? {
       id: apt.customer?.id ?? 0,
@@ -264,6 +340,7 @@ export default function Appointments() {
       time: apt.appointmentTime,
       service: apt.requestedService,
       observations: apt.observations || '',
+      mechanicId: assignedMechanic ? String(assignedMechanic.id) : '',
     });
     setModalOpen(true);
   };
@@ -276,7 +353,7 @@ export default function Appointments() {
     setVehicles([]);
     setCustSearch('');
     setCustOpen(false);
-    setForm({ date: '', time: '', service: '', observations: '' });
+    setForm({ date: '', time: '', service: '', observations: '', mechanicId: '' });
   };
 
   const pickCustomer = (c: Customer) => {
@@ -297,30 +374,54 @@ export default function Appointments() {
     const day = String(date.getDate()).padStart(2, '0');
     return `${year}-${month}-${day}`;
   };
+  const toInputTime = (date: Date) => {
+    const hours = String(date.getHours()).padStart(2, '0');
+    const minutes = String(date.getMinutes()).padStart(2, '0');
+    return `${hours}:${minutes}`;
+  };
+  const todayInput = toInputDate(today);
   const serviceSuggestions = ['Mantenimiento preventivo', 'Cambio de frenos', 'Diagnóstico general', 'Cambio de aceite'];
+
+  const isPastSchedule = (date: string, time: string) => {
+    const selected = new Date(`${date}T${time}:00`);
+    return Number.isNaN(selected.getTime()) || selected.getTime() < Date.now();
+  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!customer || !form.date || !form.time || !form.service.trim() || (!editing && !vehicle)) return;
+    if (isPastSchedule(form.date, form.time)) {
+      toast.error(
+        'Horario no válido',
+        'La fecha y la hora de la cita deben ser posteriores al momento actual.'
+      );
+      return;
+    }
     setSaving(true);
     try {
+      const mechanicId = form.mechanicId ? Number(form.mechanicId) : null;
       if (editing?.id) {
-        await updateAppointment(editing.id, {
+        const payload: AppointmentPayload = {
           appointmentDate: form.date,
           appointmentTime: form.time,
           requestedService: form.service.trim(),
           observations: form.observations || undefined,
-        });
+          // En edición `null` conservaría el mecánico actual, por eso se envía 0 para quitarlo.
+          mechanicId: mechanicId ?? 0,
+        };
+        await updateAppointment(editing.id, payload);
         toast.success('Cita actualizada', 'Los datos de la cita se guardaron correctamente.');
         refresh();
       } else {
-        await createAppointment(customer.id!, vehicle!.id!, {
+        const payload: AppointmentPayload = {
           appointmentDate: form.date,
           appointmentTime: form.time,
           requestedService: form.service,
           observations: form.observations || undefined,
+          mechanicId,
           status: 'PENDING',
-        });
+        };
+        await createAppointment(customer.id!, vehicle!.id!, payload);
         toast.success('Cita registrada', 'La cita quedó programada correctamente.');
         setPage(1);
         refresh();
@@ -341,7 +442,7 @@ export default function Appointments() {
     setDeleting(true);
     try {
       await deleteAppointment(deleteTarget.id);
-      toast.success('Cita eliminada', 'La cita pendiente se eliminó de la agenda.');
+      toast.success('Cita eliminada', 'La cita se eliminó de la agenda.');
       setDeleteTarget(null);
       refresh();
     } catch (err: any) {
@@ -408,125 +509,251 @@ export default function Appointments() {
     const customerName = apt.customer
       ? `${apt.customer.firstName} ${apt.customer.lastName}`.trim()
       : 'Cliente no registrado';
+    const mechanic = appointmentMechanic(apt);
     return (
       <article
         key={apt.id}
         className={cn(
-          'group relative overflow-hidden rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition-all hover:-translate-y-0.5 hover:border-blue-200 hover:shadow-lg dark:border-slate-700 dark:bg-slate-900 dark:hover:border-blue-500/40',
-          variant === 'history' && 'opacity-85 hover:opacity-100'
+          'group relative flex h-full flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition-all hover:-translate-y-0.5 hover:border-blue-200 hover:shadow-lg dark:border-slate-700 dark:bg-slate-900 dark:hover:border-blue-500/40',
+          variant === 'history' && 'opacity-90 hover:opacity-100'
         )}
       >
-        <div className={cn('absolute inset-x-0 top-0 h-1', meta.dot)} />
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
-          <div className="flex items-center gap-3 sm:block sm:shrink-0">
-            <div className="flex h-[68px] w-[68px] shrink-0 flex-col items-center justify-center rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-600/20">
-              <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-blue-100">{parts.month}</span>
-              <span className="text-2xl font-bold leading-none">{parts.day}</span>
+        <div className={cn('h-1 w-full shrink-0', meta.dot)} />
+
+        <div className="flex items-start justify-between gap-3 px-4 pt-4">
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="flex h-14 w-14 shrink-0 flex-col items-center justify-center rounded-2xl border border-slate-200 bg-slate-50 shadow-sm dark:border-slate-700 dark:bg-slate-800">
+              <span className="text-[11px] font-extrabold uppercase tracking-[0.14em] text-blue-600 dark:text-blue-300">
+                {parts.month}
+              </span>
+              <span className="text-xl font-extrabold leading-none tabular-nums text-slate-900 dark:text-white">
+                {parts.day}
+              </span>
             </div>
             <div className="min-w-0">
-              <p className="flex items-center gap-1.5 text-sm font-bold text-slate-800 dark:text-slate-100">
+              <p className="flex items-center gap-1.5 text-sm font-bold tabular-nums text-slate-800 dark:text-slate-100">
                 <Clock3 size={14} className="text-blue-500" /> {apt.appointmentTime}
               </p>
-              <p className="mt-1 text-xs capitalize text-slate-400">{parts.weekday}</p>
+              <p className="mt-0.5 text-[11px] capitalize text-slate-400">{parts.weekday}</p>
             </div>
           </div>
 
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <h3 className="text-base font-bold text-slate-900 dark:text-white">{apt.requestedService}</h3>
-              <span className={cn('inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-bold ring-1 ring-inset', meta.cls)}>
-                <span className={cn('h-1.5 w-1.5 rounded-full', meta.dot)} />
-                {meta.label}
-              </span>
-              {apt.status === 'PENDING' && (canEdit || canDelete) && (
-                <div className="ml-auto flex items-center gap-1">
-                  {canEdit && (
-                    <button
-                      type="button"
-                      onClick={() => openEditModal(apt)}
-                      title="Editar cita"
-                      aria-label={`Editar cita de ${customerName}`}
-                      className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-500 transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400 dark:hover:border-blue-500/30 dark:hover:bg-blue-500/10 dark:hover:text-blue-300"
-                    >
-                      <Pencil size={14} />
-                    </button>
-                  )}
-                  {canDelete && (
-                    <button
-                      type="button"
-                      onClick={() => setDeleteTarget(apt)}
-                      title="Eliminar cita"
-                      aria-label={`Eliminar cita de ${customerName}`}
-                      className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-500 transition hover:border-red-200 hover:bg-red-50 hover:text-red-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400 dark:hover:border-red-500/30 dark:hover:bg-red-500/10 dark:hover:text-red-300"
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  )}
-                </div>
+          <div className="flex shrink-0 items-center gap-1">
+            <span
+              className={cn(
+                'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold ring-1 ring-inset',
+                meta.cls
               )}
-            </div>
-            <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
-              <span className="flex items-center gap-1.5">
-                <UserRound size={13} className="text-slate-400" /> {customerName}
-              </span>
-              {apt.vehicle && (
-                <span className="flex items-center gap-1.5">
-                  <Car size={13} className="text-slate-400" /> {apt.vehicle.plate} · {apt.vehicle.brand} {apt.vehicle.model}
-                </span>
-              )}
-            </div>
-            {apt.observations && (
-              <p className="mt-2 line-clamp-1 text-xs text-slate-400">{apt.observations}</p>
-            )}
-          </div>
-
-          <div className="flex w-full flex-row gap-2 sm:w-auto sm:flex-col">
-            {apt.status === 'PENDING' && canChangeStatus && (
-              <button
-                onClick={() => changeStatus(apt, 'CONFIRMED')}
-                className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-500 sm:flex-none"
-              >
-                <CheckCircle2 size={14} /> Confirmar
-              </button>
-            )}
-            {['PENDING', 'CONFIRMED'].includes(apt.status) && canCreateOrder && (
-              <button
-                onClick={() => generateOrder(apt)}
-                disabled={generating === apt.id}
-                className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-semibold text-blue-700 transition hover:bg-blue-100 disabled:opacity-50 dark:border-blue-500/30 dark:bg-blue-500/10 dark:text-blue-300 dark:hover:bg-blue-500/20 sm:flex-none"
-              >
-                {generating === apt.id ? (
-                  <svg className="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none">
-                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-                  </svg>
-                ) : (
-                  <FileText size={14} />
+            >
+              <span className={cn('h-1.5 w-1.5 rounded-full', meta.dot)} />
+              {meta.label}
+            </span>
+            {['PENDING', 'IN_PROCESS'].includes(apt.status) && (canEdit || canDelete) && (
+              <div className="ml-1 flex items-center gap-1">
+                {canEdit && (
+                  <button
+                    type="button"
+                    onClick={() => openEditModal(apt)}
+                    title="Editar cita"
+                    aria-label={`Editar cita de ${customerName}`}
+                    className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-500 transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400 dark:hover:border-blue-500/30 dark:hover:bg-blue-500/10 dark:hover:text-blue-300"
+                  >
+                    <Pencil size={13} />
+                  </button>
                 )}
-                Generar orden
-              </button>
-            )}
-            {apt.status === 'CONFIRMED' && canChangeStatus && (
-              <button
-                onClick={() => setCancelTarget(apt)}
-                className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-600 transition hover:bg-red-50 hover:text-red-600 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-red-500/10 sm:flex-none"
-              >
-                <Ban size={14} /> Cancelar
-              </button>
-            )}
-            {apt.status === 'CANCELLED' && canChangeStatus && (
-              <button
-                onClick={() => changeStatus(apt, 'PENDING')}
-                className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800/40 sm:flex-none"
-              >
-                <RotateCcw size={14} /> Reactivar
-              </button>
+                {canDelete && (
+                  <button
+                    type="button"
+                    onClick={() => setDeleteTarget(apt)}
+                    title="Eliminar cita"
+                    aria-label={`Eliminar cita de ${customerName}`}
+                    className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-500 transition hover:border-red-200 hover:bg-red-50 hover:text-red-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400 dark:hover:border-red-500/30 dark:hover:bg-red-500/10 dark:hover:text-red-300"
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                )}
+              </div>
             )}
           </div>
+        </div>
+
+        <div className="flex-1 px-4 pb-4 pt-3">
+          <h3 className="text-[15px] font-bold leading-snug text-slate-900 dark:text-white">
+            {apt.requestedService}
+          </h3>
+          <div className="mt-3 grid gap-2 text-[11px] text-slate-500 dark:text-slate-400 sm:grid-cols-2">
+            <span className="flex min-w-0 items-start gap-1.5">
+              <UserRound size={12} className="mt-0.5 shrink-0 text-slate-400" />
+              <span className="truncate">{customerName}</span>
+            </span>
+            {apt.vehicle && (
+              <span className="flex min-w-0 items-start gap-1.5">
+                <Car size={12} className="mt-0.5 shrink-0 text-slate-400" />
+                <span className="truncate">
+                  {apt.vehicle.plate} · {apt.vehicle.brand} {apt.vehicle.model}
+                </span>
+              </span>
+            )}
+            <span className="flex min-w-0 items-start gap-1.5 sm:col-span-2">
+              <Wrench size={12} className="mt-0.5 shrink-0 text-slate-400" />
+              <span className="truncate">
+                {mechanic ? mechanicLabel(mechanic) : 'Sin técnico asignado'}
+              </span>
+            </span>
+          </div>
+          {apt.observations && (
+            <p className="mt-2 line-clamp-2 text-[11px] leading-relaxed text-slate-400 dark:text-slate-500">
+              {apt.observations}
+            </p>
+          )}
+        </div>
+
+        <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-slate-100 bg-slate-50/60 px-4 py-3 dark:border-slate-800 dark:bg-slate-800/30">
+          {apt.status === 'PENDING' && canChangeStatus && (
+            <button
+              onClick={() => changeStatus(apt, 'CONFIRMED')}
+              className="flex items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-500"
+            >
+              <CheckCircle2 size={14} /> Confirmar
+            </button>
+          )}
+          {['PENDING', 'CONFIRMED'].includes(apt.status) && canCreateOrder && (
+            <button
+              onClick={() => generateOrder(apt)}
+              disabled={generating === apt.id}
+              className="flex items-center justify-center gap-1.5 rounded-xl border border-blue-200 bg-white px-3.5 py-2 text-xs font-semibold text-blue-700 transition hover:bg-blue-50 disabled:opacity-50 dark:border-blue-500/30 dark:bg-slate-900 dark:text-blue-300 dark:hover:bg-blue-500/10"
+            >
+              {generating === apt.id ? (
+                <svg className="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none">
+                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+                </svg>
+              ) : (
+                <FileText size={14} />
+              )}
+              Generar orden
+            </button>
+          )}
+          {apt.status === 'CONFIRMED' && canChangeStatus && (
+            <button
+              onClick={() => setCancelTarget(apt)}
+              className="flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-600 transition hover:bg-red-50 hover:text-red-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-red-500/10"
+            >
+              <Ban size={14} /> Cancelar
+            </button>
+          )}
+          {apt.status === 'CANCELLED' && canChangeStatus && (
+            <button
+              onClick={() => changeStatus(apt, 'PENDING')}
+              className="flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/40"
+            >
+              <RotateCcw size={14} /> Reactivar
+            </button>
+          )}
+          {variant === 'history' && !['CANCELLED'].includes(apt.status) && (
+            <span className="text-[11px] font-medium text-slate-400 dark:text-slate-500">
+              Cita cerrada
+            </span>
+          )}
+          <span className="ml-auto font-mono text-[11px] tabular-nums text-slate-400 dark:text-slate-500">
+            #{apt.id}
+          </span>
         </div>
       </article>
     );
   };
+
+  const appointmentColumns: ResponsiveColumn<Appointment>[] = [
+    {
+      key: 'date',
+      header: 'Fecha y hora',
+      render: (apt) => (
+        <div>
+          <p className="text-xs font-semibold capitalize text-slate-700 dark:text-slate-200">{dayHeading(apt.appointmentDate)}</p>
+          <p className="font-mono text-[11px] tabular-nums text-slate-500 dark:text-slate-400">{apt.appointmentTime}</p>
+        </div>
+      ),
+    },
+    {
+      key: 'customer',
+      header: 'Cliente / Vehículo',
+      render: (apt) => (
+        <div className="min-w-0">
+          <p className="truncate text-xs font-semibold text-slate-700 dark:text-slate-200">
+            {apt.customer ? `${apt.customer.firstName} ${apt.customer.lastName}` : 'Cliente no registrado'}
+          </p>
+          {apt.vehicle && (
+            <p className="truncate text-[11px] text-slate-400">
+              {apt.vehicle.plate} · {apt.vehicle.brand} {apt.vehicle.model}
+            </p>
+          )}
+        </div>
+      ),
+    },
+    { key: 'service', header: 'Servicio', render: (apt) => <span className="text-xs text-slate-600 dark:text-slate-300">{apt.requestedService}</span> },
+    {
+      key: 'mechanic',
+      header: 'Técnico',
+      render: (apt) => {
+        const mechanic = appointmentMechanic(apt);
+        return <span className="text-[11px] text-slate-500 dark:text-slate-400">{mechanic ? mechanicLabel(mechanic) : 'Sin asignar'}</span>;
+      },
+    },
+    {
+      key: 'status',
+      header: 'Estado',
+      render: (apt) => {
+        const meta = STATUS_META[apt.status] || { label: apt.status, cls: 'bg-slate-50 text-slate-700 ring-slate-600/20', dot: 'bg-slate-400' };
+        return (
+          <span className={cn('inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-bold ring-1 ring-inset', meta.cls)}>
+            <span className={cn('h-1.5 w-1.5 rounded-full', meta.dot)} />
+            {meta.label}
+          </span>
+        );
+      },
+    },
+    {
+      key: 'actions',
+      header: '',
+      render: (apt) => {
+        const customerName = apt.customer ? `${apt.customer.firstName} ${apt.customer.lastName}` : 'cliente';
+        return (
+          <div className="flex justify-end gap-1">
+            {apt.status === 'PENDING' && canChangeStatus && (
+              <button type="button" onClick={() => changeStatus(apt, 'CONFIRMED')} className="rounded-lg border border-blue-200 p-1.5 text-blue-600 transition hover:bg-blue-50 dark:border-blue-500/30 dark:hover:bg-blue-500/10" title="Confirmar cita" aria-label={`Confirmar cita de ${customerName}`}>
+                <CheckCircle2 size={14} />
+              </button>
+            )}
+            {['PENDING', 'CONFIRMED'].includes(apt.status) && canCreateOrder && (
+              <button type="button" onClick={() => generateOrder(apt)} disabled={generating === apt.id} className="rounded-lg border border-slate-200 p-1.5 text-slate-500 transition hover:bg-blue-50 hover:text-blue-600 disabled:opacity-40 dark:border-slate-700 dark:hover:bg-blue-500/10" title="Generar orden" aria-label={`Generar orden de ${customerName}`}>
+                <FileText size={14} />
+              </button>
+            )}
+            {['PENDING', 'IN_PROCESS'].includes(apt.status) && canEdit && (
+              <button type="button" onClick={() => openEditModal(apt)} className="rounded-lg border border-slate-200 p-1.5 text-slate-500 transition hover:bg-blue-50 hover:text-blue-600 dark:border-slate-700 dark:hover:bg-blue-500/10" title="Editar cita" aria-label={`Editar cita de ${customerName}`}>
+                <Pencil size={14} />
+              </button>
+            )}
+            {['PENDING', 'IN_PROCESS'].includes(apt.status) && canDelete && (
+              <button type="button" onClick={() => setDeleteTarget(apt)} className="rounded-lg border border-slate-200 p-1.5 text-slate-500 transition hover:bg-red-50 hover:text-red-600 dark:border-slate-700 dark:hover:bg-red-500/10" title="Eliminar cita" aria-label={`Eliminar cita de ${customerName}`}>
+                <Trash2 size={14} />
+              </button>
+            )}
+            {apt.status === 'CONFIRMED' && canChangeStatus && (
+              <button type="button" onClick={() => setCancelTarget(apt)} className="rounded-lg border border-slate-200 p-1.5 text-slate-500 transition hover:bg-red-50 hover:text-red-600 dark:border-slate-700 dark:hover:bg-red-500/10" title="Cancelar cita" aria-label={`Cancelar cita de ${customerName}`}>
+                <Ban size={14} />
+              </button>
+            )}
+            {apt.status === 'CANCELLED' && canChangeStatus && (
+              <button type="button" onClick={() => changeStatus(apt, 'PENDING')} className="rounded-lg border border-slate-200 p-1.5 text-slate-500 transition hover:bg-slate-50 dark:border-slate-700" title="Reactivar cita" aria-label={`Reactivar cita de ${customerName}`}>
+                <RotateCcw size={14} />
+              </button>
+            )}
+          </div>
+        );
+      },
+    },
+  ];
 
   return (
     <div className="space-y-6">
@@ -544,7 +771,7 @@ export default function Appointments() {
           </button>
         ) : undefined}
         meta={(
-          <span className="rounded-full bg-blue-50 px-2.5 py-1 text-[10px] font-semibold text-blue-700 dark:bg-blue-500/15 dark:text-blue-300">
+          <span className="rounded-full bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-blue-700 dark:bg-blue-500/15 dark:text-blue-300">
             {stats.upcoming} próximas
           </span>
         )}
@@ -581,7 +808,7 @@ export default function Appointments() {
           <CalendarIcon size={15} />
           Próximas citas
           <span className={cn(
-            'rounded-full px-1.5 py-0.5 text-[10px] font-bold',
+            'rounded-full px-1.5 py-0.5 text-[11px] font-bold tabular-nums',
             activeTab === 'proximas' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
           )}>
             {summary.upcoming}
@@ -606,7 +833,7 @@ export default function Appointments() {
           <History size={15} />
           Historial
           <span className={cn(
-            'rounded-full px-1.5 py-0.5 text-[10px] font-bold',
+            'rounded-full px-1.5 py-0.5 text-[11px] font-bold tabular-nums',
             activeTab === 'historial' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
           )}>
             {summary.history}
@@ -624,10 +851,11 @@ export default function Appointments() {
               setPage(1);
             }}
             placeholder="Buscar por servicio, cliente o placa..."
-            className="w-full rounded-xl border border-slate-200 bg-slate-50/60 py-2.5 pl-9 pr-3 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-500/20 dark:border-slate-700 dark:bg-slate-800/60 dark:text-white dark:placeholder:text-slate-500 dark:focus:bg-slate-800"
+            className={cn(estiloCampo, 'pl-9')}
+            aria-label="Buscar citas"
           />
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Filter size={15} className="text-slate-400" />
           <select
             value={statusFilter}
@@ -635,7 +863,7 @@ export default function Appointments() {
               setStatusFilter(e.target.value);
               setPage(1);
             }}
-            className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-600 outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+            className={cn(estiloCampo, 'w-auto')}
             aria-label="Filtrar citas por estado"
           >
             <option value="TODAS">Todos los estados</option>
@@ -658,13 +886,14 @@ export default function Appointments() {
             </button>
           )}
         </div>
-        <span className="text-sm text-slate-500 sm:ml-auto dark:text-slate-400">
+        <span className="text-sm tabular-nums text-slate-500 sm:ml-auto dark:text-slate-400">
           {activeTab === 'proximas' ? totalElements : totalElements} cita(s)
         </span>
+        <SelectorVista vista={vista} onChange={setVista} className="ml-0 sm:ml-auto" />
       </div>
 
       {loading ? (
-        <div className="grid gap-3 md:grid-cols-2">
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           {[1, 2, 3, 4].map((i) => <div key={i} className="h-32 animate-pulse rounded-2xl bg-slate-100 dark:bg-slate-800" />)}
         </div>
       ) : (
@@ -676,7 +905,7 @@ export default function Appointments() {
                 <h2 className="text-lg font-bold text-slate-900 dark:text-white">Próximas citas</h2>
                 <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">Citas pendientes, confirmadas y en atención.</p>
               </div>
-              <span className="rounded-full bg-blue-50 px-2.5 py-1 text-xs font-bold text-blue-700 dark:bg-blue-500/15 dark:text-blue-300">
+              <span className="rounded-full bg-blue-50 px-2.5 py-1 text-xs font-bold tabular-nums text-blue-700 dark:bg-blue-500/15 dark:text-blue-300">
                 {totalElements}
               </span>
             </div>
@@ -698,18 +927,27 @@ export default function Appointments() {
                   </button>
                 )}
               </div>
+            ) : vista === 'tabla' ? (
+              <ResponsiveTable
+                columns={appointmentColumns}
+                rows={appointments}
+                keyField={(apt) => apt.id || `${apt.appointmentDate}-${apt.appointmentTime}`}
+                emptyMessage="No hay citas que coincidan con el filtro."
+                pageSize={0}
+                itemLabel="citas"
+              />
             ) : (
               <div className="space-y-6">
                 {Object.entries(upcomingByDate).map(([date, items]) => (
                   <div key={date}>
                     <div className="mb-2 flex items-center gap-2">
                       <h3 className="text-sm font-bold capitalize text-slate-700 dark:text-slate-200">{dayHeading(date)}</h3>
-                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-slate-500 dark:bg-slate-800 dark:text-slate-400">
                         {items.length} {items.length === 1 ? 'cita' : 'citas'}
                       </span>
                       <span className="h-px flex-1 bg-slate-100 dark:bg-slate-800" />
                     </div>
-                    <div className="grid gap-3 xl:grid-cols-2">
+                    <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
                       {items.map((appointment) => renderAppointment(appointment))}
                     </div>
                   </div>
@@ -724,7 +962,7 @@ export default function Appointments() {
                   <h2 className="text-lg font-bold text-slate-900 dark:text-white">Historial de citas</h2>
                   <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">Citas completadas y cerradas de la agenda.</p>
                 </div>
-                <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-bold tabular-nums text-slate-500 dark:bg-slate-800 dark:text-slate-400">
                   {totalElements}
                 </span>
               </div>
@@ -740,6 +978,15 @@ export default function Appointments() {
                     {summary.history === 0 ? 'Las citas completadas y cerradas aparecerán aquí.' : 'Prueba con otro estado o limpia los filtros.'}
                   </p>
                 </div>
+              ) : vista === 'tabla' ? (
+                <ResponsiveTable
+                  columns={appointmentColumns}
+                  rows={appointments}
+                  keyField={(apt) => apt.id || `${apt.appointmentDate}-${apt.appointmentTime}`}
+                  emptyMessage="No hay citas que coincidan con el filtro."
+                  pageSize={0}
+                  itemLabel="citas"
+                />
               ) : (
                 <div className="space-y-6">
                   {Object.entries(historyByDate).map(([date, items]) => (
@@ -748,7 +995,7 @@ export default function Appointments() {
                         <h3 className="text-sm font-bold capitalize text-slate-700 dark:text-slate-200">{dayHeading(date)}</h3>
                         <span className="h-px flex-1 bg-slate-100 dark:bg-slate-800" />
                       </div>
-                      <div className="grid gap-3 opacity-90 xl:grid-cols-2">
+                      <div className="grid gap-3 opacity-90 md:grid-cols-2 xl:grid-cols-3">
                         {items.map((appointment) => renderAppointment(appointment, 'history'))}
                       </div>
                     </div>
@@ -773,7 +1020,7 @@ export default function Appointments() {
         <Modal
           title={editing ? 'Editar cita' : 'Programar nueva cita'}
           description={editing
-            ? 'Actualiza el horario, el servicio y las observaciones de la cita pendiente.'
+            ? 'Actualiza el horario, el servicio, el técnico y las observaciones de la cita. Si ya tiene una orden, los cambios no modifican esa orden.'
             : 'Selecciona el cliente, el vehículo y el horario de atención.'}
           icon={CalendarIcon}
           size="lg"
@@ -799,7 +1046,7 @@ export default function Appointments() {
             </>
           }
         >
-          <form id="appointment-form" onSubmit={handleSave} className="space-y-5">
+          <form id="appointment-form" onSubmit={handleSave} className="space-y-4">
             <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-medium">
               {[
                 { label: 'Cliente', done: Boolean(customer) },
@@ -830,12 +1077,12 @@ export default function Appointments() {
                   {customer ? <CheckCircle2 size={13} /> : '1'}
                 </span>
                 <h3 className="text-sm font-bold text-slate-800 dark:text-slate-100">Cliente</h3>
-                <span className="ml-auto text-[10px] font-medium uppercase tracking-wide text-slate-400">Paso 1</span>
+                <span className="ml-auto text-[11px] font-medium uppercase tracking-wide text-slate-400">Paso 1</span>
               </div>
 
               {customer ? (
                 <div className="flex items-center gap-3 rounded-xl border border-emerald-200 bg-white p-3 dark:border-emerald-500/30 dark:bg-slate-900">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-blue-500 to-indigo-600 text-xs font-bold text-white">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-blue-500 to-blue-600 text-xs font-bold text-white">
                     {customer.firstName.charAt(0)}{customer.lastName.charAt(0)}
                   </div>
                   <div className="min-w-0 flex-1">
@@ -875,7 +1122,9 @@ export default function Appointments() {
                       }}
                       onFocus={() => setCustOpen(true)}
                       placeholder="Buscar cliente..."
-                      className="block w-full rounded-xl border border-slate-300 bg-white py-2.5 pl-9 pr-9 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 dark:border-slate-600 dark:bg-slate-900 dark:text-white"
+                      className={cn(estiloCampo, 'pl-9 pr-9')}
+                      aria-label="Buscar cliente"
+                      aria-describedby="appointment-customer-hint"
                     />
                     {custSearch && (
                       <button
@@ -892,7 +1141,7 @@ export default function Appointments() {
                     <div className="mt-2 max-h-56 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-900">
                       {customersError ? (
                         <div className="px-4 py-6 text-center">
-                          <p className="text-sm font-medium text-red-700 dark:text-red-300">{customersError}</p>
+                          <p className="text-sm font-medium text-red-700 dark:text-red-300" role="alert">{customersError}</p>
                           <button
                             type="button"
                             onClick={() => setCustomersReloadKey((value) => value + 1)}
@@ -917,14 +1166,14 @@ export default function Appointments() {
                             onClick={() => pickCustomer(c)}
                             className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left transition hover:bg-blue-50 dark:hover:bg-blue-500/10"
                           >
-                            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-blue-50 text-[10px] font-bold text-blue-600 dark:bg-blue-500/15 dark:text-blue-300">
+                            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-blue-50 text-[11px] font-bold text-blue-600 dark:bg-blue-500/15 dark:text-blue-300">
                               {c.firstName.charAt(0)}{c.lastName.charAt(0)}
                             </span>
                             <span className="min-w-0 flex-1">
                               <span className="block truncate text-sm font-semibold text-slate-800 dark:text-slate-100">
                                 {c.firstName} {c.lastName}
                               </span>
-                              <span className="flex items-center gap-2 text-[10px] text-slate-400 dark:text-slate-500">
+                              <span className="flex items-center gap-2 text-[11px] text-slate-400 dark:text-slate-500">
                                 <span>{c.documentNumber}</span>
                                 {c.phone && <span className="flex items-center gap-0.5"><Phone size={9} /> {c.phone}</span>}
                                 {c.email && <span className="hidden items-center gap-0.5 sm:flex"><Mail size={9} /> {c.email}</span>}
@@ -936,7 +1185,7 @@ export default function Appointments() {
                       )}
                     </div>
                   )}
-                  <p className="mt-2 text-xs text-slate-400 dark:text-slate-500">
+                  <p id="appointment-customer-hint" className="mt-2 text-xs text-slate-400 dark:text-slate-500">
                     Busca por nombre, DNI/RUC, teléfono o correo.
                   </p>
                 </div>
@@ -952,7 +1201,7 @@ export default function Appointments() {
                   {vehicle ? <CheckCircle2 size={13} /> : '2'}
                 </span>
                 <h3 className="text-sm font-bold text-slate-800 dark:text-slate-100">Vehículo</h3>
-                <span className="ml-auto text-[10px] font-medium uppercase tracking-wide text-slate-400">Paso 2</span>
+                <span className="ml-auto text-[11px] font-medium uppercase tracking-wide text-slate-400">Paso 2</span>
               </div>
 
               {editing ? (
@@ -981,7 +1230,7 @@ export default function Appointments() {
                 </div>
               ) : vehiclesError ? (
                 <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-4 text-center dark:border-red-500/30 dark:bg-red-500/10">
-                  <p className="text-xs font-medium text-red-700 dark:text-red-300">{vehiclesError}</p>
+                  <p className="text-xs font-medium text-red-700 dark:text-red-300" role="alert">{vehiclesError}</p>
                   <button
                     type="button"
                     onClick={() => setVehiclesReloadKey((value) => value + 1)}
@@ -1038,22 +1287,23 @@ export default function Appointments() {
             >
               <CampoFormulario label="Fecha" required>
                 <SelectorFecha
+                  id="appointment-date"
                   value={form.date}
-                  min={editing ? undefined : toInputDate(today)}
+                  min={todayInput}
                   onChange={(value) => setForm((f) => ({ ...f, date: value }))}
                 />
                 <div className="mt-2 flex gap-1.5">
                   <button
                     type="button"
-                    onClick={() => setForm((f) => ({ ...f, date: toInputDate(today) }))}
-                    className="rounded-full bg-blue-50 px-2.5 py-1 text-[10px] font-semibold text-blue-700 transition hover:bg-blue-100 dark:bg-blue-500/10 dark:text-blue-300 dark:hover:bg-blue-500/20"
+                    onClick={() => setForm((f) => ({ ...f, date: todayInput }))}
+                    className="rounded-full bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-blue-700 transition hover:bg-blue-100 dark:bg-blue-500/10 dark:text-blue-300 dark:hover:bg-blue-500/20"
                   >
                     Hoy
                   </button>
                   <button
                     type="button"
                     onClick={() => setForm((f) => ({ ...f, date: toInputDate(tomorrow) }))}
-                    className="rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-semibold text-slate-600 transition hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300"
+                    className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-600 transition hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300"
                   >
                     Mañana
                   </button>
@@ -1061,16 +1311,21 @@ export default function Appointments() {
               </CampoFormulario>
               <CampoFormulario label="Hora" required>
                 <input
+                  id="appointment-time"
+                  name="time"
                   type="time"
                   lang="es-PE"
                   required
                   value={form.time}
+                  min={form.date === todayInput ? toInputTime(new Date()) : undefined}
                   onChange={(e) => setForm((f) => ({ ...f, time: e.target.value }))}
                   className={estiloCampo}
                 />
               </CampoFormulario>
               <CampoFormulario label="Servicio solicitado" required className="sm:col-span-2">
                 <input
+                  id="appointment-service"
+                  name="service"
                   type="text"
                   required
                   value={form.service}
@@ -1085,7 +1340,7 @@ export default function Appointments() {
                       type="button"
                       onClick={() => setForm((f) => ({ ...f, service: suggestion }))}
                       className={cn(
-                        'rounded-full px-2.5 py-1 text-[10px] font-medium transition',
+                        'rounded-full px-2.5 py-1 text-[11px] font-medium transition',
                         form.service === suggestion
                           ? 'bg-blue-600 text-white shadow-sm'
                           : 'bg-blue-50 text-blue-700 hover:bg-blue-100 dark:bg-blue-500/10 dark:text-blue-300'
@@ -1102,6 +1357,8 @@ export default function Appointments() {
                 hint={`${form.observations.length}/500 caracteres`}
               >
                 <textarea
+                  id="appointment-observations"
+                  name="observations"
                   rows={3}
                   maxLength={500}
                   value={form.observations}
@@ -1110,11 +1367,32 @@ export default function Appointments() {
                   placeholder="Síntomas, preferencias de horario o notas adicionales..."
                 />
               </CampoFormulario>
+              <CampoFormulario
+                label="Mecánico (opcional)"
+                className="sm:col-span-2"
+                hint={mechanicsError ?? 'Déjalo en «Sin asignar» para programar la cita sin mecánico.'}
+              >
+                <select
+                  id="appointment-mechanic"
+                  name="mechanicId"
+                  value={form.mechanicId}
+                  onChange={(e) => setForm((f) => ({ ...f, mechanicId: e.target.value }))}
+                  className={estiloCampo}
+                  aria-label="Mecánico asignado"
+                >
+                  <option value="">Sin asignar</option>
+                  {mechanicOptions.map((mechanic) => (
+                    <option key={mechanic.id} value={String(mechanic.id)}>
+                      {mechanic.name} {mechanic.lastName}
+                    </option>
+                  ))}
+                </select>
+              </CampoFormulario>
             </SeccionFormulario>
 
             {(!customer || (!editing && !vehicle)) && (
-              <div className="flex items-center gap-2 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-700 dark:bg-amber-500/10 dark:text-amber-300">
-                <UserCheck size={14} />
+              <div role="status" className="flex items-center gap-2 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-700 dark:bg-amber-500/10 dark:text-amber-300">
+                <UserCheck size={14} aria-hidden="true" />
                 {!customer ? 'Selecciona un cliente para continuar.' : 'Selecciona el vehículo para continuar.'}
               </div>
             )}

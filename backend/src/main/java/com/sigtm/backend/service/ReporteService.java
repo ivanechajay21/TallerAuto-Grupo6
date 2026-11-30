@@ -423,6 +423,7 @@ public class ReporteService {
             case "LISTO_PARA_ENTREGA" -> "Listo para entrega";
             case "FINALIZADO" -> "Finalizado";
             case "ENTREGADO" -> "Entregado";
+            case "ANULADA" -> "Anulada";
             default -> s;
         };
     }

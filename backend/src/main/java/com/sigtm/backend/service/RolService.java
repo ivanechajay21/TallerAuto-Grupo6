@@ -39,11 +39,12 @@ public class RolService {
 
     /**
      * Permisos que el rol Administrador no puede perder (autorregulan el sistema):
-     * con ellos siempre podrá volver a administrar roles, asignar permisos y ver
-     * usuarios aunque desactive el resto de módulos.
+     * con ellos siempre podrá volver a administrar roles (ver, crear, editar, eliminar
+     * y asignar permisos) y ver usuarios aunque desactive el resto de módulos.
      */
     private static final Set<String> ADMIN_PERMISOS_IRREDUCIBLES = Set.of(
-            "ROLES:VER", "ROLES:ASIGNAR", "USUARIOS:VER");
+            "ROLES:VER", "ROLES:CREAR", "ROLES:EDITAR", "ROLES:ELIMINAR", "ROLES:ASIGNAR",
+            "USUARIOS:VER");
 
     /**
      * Lista los roles del sistema con sus permisos y el número de usuarios asignados.
@@ -115,29 +116,45 @@ public class RolService {
     /**
      * Actualiza el nombre y la descripción de un rol.
      *
-     * <p>Cada campo se modifica solo si llega informado; el nombre se normaliza a
-     * mayúsculas y debe seguir siendo único. La operación se registra en la auditoría con
-     * la acción {@code UPDATE}.</p>
+     * <p>El nombre es obligatorio, se normaliza a mayúsculas y debe seguir siendo
+     * único. Los roles del sistema ({@code ROLE_ADMIN}, {@code ROLE_MANAGER},
+     * {@code ROLE_RECEPTIONIST}, {@code ROLE_MECHANIC} y {@code ROLE_STOREKEEPER}) no
+     * se pueden renombrar: solo se admite cambiar su descripción. La operación se
+     * registra en la auditoría con la acción {@code UPDATE}.</p>
      *
      * @param id          identificador del rol
-     * @param name        nuevo nombre; puede ser {@code null} para no cambiarlo
+     * @param name        nombre del rol; {@code null} conserva el actual (solo cambia la descripción)
      * @param description nueva descripción; puede ser {@code null} para no cambiarla
      * @return el rol actualizado en formato {@code Map}
      * @throws ResourceNotFoundException si el rol no existe
-     * @throws DuplicateResourceException si el nuevo nombre ya está en uso
+     * @throws IllegalArgumentException  si el nombre llega vacío o se intenta renombrar un rol del sistema
+     * @throws DuplicateResourceException si el nuevo nombre ya está en uso por otro rol
      */
     @Transactional
     public Map<String, Object> actualizarRol(Long id, String name, String description) {
         Rol rol = obtenerRol(id);
-        if (name != null && !name.isBlank()) {
-            String nombreRol = name.trim().toUpperCase();
+        if (name != null && name.isBlank()) {
+            throw new IllegalArgumentException("El nombre del rol es obligatorio");
+        }
+        String nombreActual = normalizarNombre(rol.getName());
+        String nombreRol = name != null ? normalizarNombre(name) : nombreActual;
+
+        // Un rol de sistema conserva siempre su nombre: permitimos únicamente
+        // modificar su descripción (la comparación es normalizada).
+        boolean cambiaNombre = !nombreRol.equals(nombreActual);
+        if (esSistema(rol.getName()) && cambiaNombre) {
+            throw new IllegalArgumentException("No se puede renombrar un rol del sistema");
+        }
+
+        if (cambiaNombre) {
             rolRepository.findByName(nombreRol)
                     .filter(r -> !r.getId().equals(id))
                     .ifPresent(r -> {
                         throw new DuplicateResourceException("Ya existe un rol con ese nombre");
                     });
-            rol.setName(nombreRol);
         }
+        rol.setName(nombreRol);
+
         if (description != null) {
             rol.setDescription(description.trim());
         }
@@ -179,9 +196,10 @@ public class RolService {
      * Reasigna los permisos de un rol.
      *
      * <p>Para {@code ROLE_ADMIN} se re-insertan siempre los permisos críticos
-     * ({@code ROLES:VER}, {@code ROLES:ASIGNAR} y {@code USUARIOS:VER}) y se registra la
-     * operación en auditoría con la acción {@code PERMISSIONS}. Cualquier código que no
-     * corresponda a un permiso existente se ignora.</p>
+     * ({@code ROLES:VER}, {@code ROLES:CREAR}, {@code ROLES:EDITAR},
+     * {@code ROLES:ELIMINAR}, {@code ROLES:ASIGNAR} y {@code USUARIOS:VER}) y se
+     * registra la operación en auditoría con la acción {@code PERMISSIONS}. Cualquier
+     * código que no corresponda a un permiso existente se ignora.</p>
      *
      * @param id      identificador del rol
      * @param codigos códigos de permiso a asignar; puede ser {@code null} para no asignar permisos
@@ -191,7 +209,8 @@ public class RolService {
     @Transactional
     public Map<String, Object> asignarPermisos(Long id, Set<String> codigos) {
         Rol rol = obtenerRol(id);
-        Set<String> finalCodigos = codigos != null ? codigos : new HashSet<>();
+        // Copia modificable: el cliente puede enviar un conjunto inmutable (Set.of(...)).
+        Set<String> finalCodigos = codigos != null ? new HashSet<>(codigos) : new HashSet<>();
         if ("ROLE_ADMIN".equals(rol.getName())) {
             // El administrador ajusta sus propios módulos, pero conserva siempre los
             // permisos críticos (ver nota ADMIN_PERMISOS_IRREDUCIBLES): se evita que
@@ -256,5 +275,10 @@ public class RolService {
 
     private boolean esSistema(String name) {
         return SYSTEM_ROLES.contains(name);
+    }
+
+    /** Normaliza un nombre de rol para compararlo sin espacios ni diferencias de caja. */
+    private static String normalizarNombre(String name) {
+        return name == null ? "" : name.trim().toUpperCase();
     }
 }

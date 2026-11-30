@@ -36,10 +36,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /**
  * Pruebas de la capa web (MVC) de {@link RolController}.
  *
- * <p>Valida el contrato HTTP y, sobre todo, la **autorización por rol**: la consulta
- * exige {@code ROLES:VER}, mientras que las operaciones de escritura (crear, actualizar,
- * eliminar roles y asignar permisos) quedan reservadas al rol {@code ADMIN}. Un usuario
- * autenticado sin ese rol recibe 403 (traducido por {@code GlobalExceptionHandler}).</p>
+ * <p>Valida el contrato HTTP y la <strong>autorización por permiso</strong>: la consulta
+ * exige {@code ROLES:VER}, mientras que cada operación de escritura exige su propio
+ * permiso ({@code ROLES:CREAR}, {@code ROLES:EDITAR}, {@code ROLES:ELIMINAR} y
+ * {@code ROLES:ASIGNAR}). Un usuario autenticado sin el permiso correspondiente recibe
+ * 403 (traducido por {@code GlobalExceptionHandler}).</p>
  */
 @WebMvcTest(controllers = RolController.class)
 @AutoConfigureMockMvc(addFilters = false)
@@ -83,13 +84,13 @@ class RolControllerTest {
     }
 
     // ---------------------------------------------------------------------
-    // Crear (ADMIN)
+    // Crear (ROLES:CREAR)
     // ---------------------------------------------------------------------
 
     @Test
-    @DisplayName("POST /api/roles con rol ADMIN crea el rol (200)")
-    @WithMockUser(roles = "ADMIN")
-    void crear_admin_ok() throws Exception {
+    @DisplayName("POST /api/roles con ROLES:CREAR crea el rol (200)")
+    @WithMockUser(authorities = "ROLES:CREAR")
+    void crear_conPermiso_ok() throws Exception {
         when(rolService.crearRol("Supervisor", "Equipo")).thenReturn(Map.of("name", "SUPERVISOR"));
 
         mockMvc.perform(post("/api/roles").contentType(MediaType.APPLICATION_JSON).content(JSON_ROL))
@@ -99,9 +100,9 @@ class RolControllerTest {
     }
 
     @Test
-    @DisplayName("POST /api/roles con rol MANAGER devuelve 403")
-    @WithMockUser(roles = "MANAGER")
-    void crear_noAdmin_403() throws Exception {
+    @DisplayName("POST /api/roles sin ROLES:CREAR devuelve 403")
+    @WithMockUser(authorities = "ROLES:VER")
+    void crear_sinPermiso_403() throws Exception {
         mockMvc.perform(post("/api/roles").contentType(MediaType.APPLICATION_JSON).content(JSON_ROL))
                 .andExpect(status().isForbidden());
 
@@ -109,13 +110,13 @@ class RolControllerTest {
     }
 
     // ---------------------------------------------------------------------
-    // Actualizar (ADMIN)
+    // Actualizar (ROLES:EDITAR)
     // ---------------------------------------------------------------------
 
     @Test
-    @DisplayName("PUT /api/roles/{id} con ADMIN actualiza (200)")
-    @WithMockUser(roles = "ADMIN")
-    void actualizar_admin_ok() throws Exception {
+    @DisplayName("PUT /api/roles/{id} con ROLES:EDITAR actualiza (200)")
+    @WithMockUser(authorities = "ROLES:EDITAR")
+    void actualizar_conPermiso_ok() throws Exception {
         when(rolService.actualizarRol(eq(5L), eq("Nuevo"), any())).thenReturn(Map.of("name", "NUEVO"));
 
         mockMvc.perform(put("/api/roles/5").contentType(MediaType.APPLICATION_JSON)
@@ -126,8 +127,8 @@ class RolControllerTest {
     }
 
     @Test
-    @DisplayName("PUT /api/roles/{id} inexistente con ADMIN devuelve 404")
-    @WithMockUser(roles = "ADMIN")
+    @DisplayName("PUT /api/roles/{id} inexistente con ROLES:EDITAR devuelve 404")
+    @WithMockUser(authorities = "ROLES:EDITAR")
     void actualizar_noExiste_404() throws Exception {
         when(rolService.actualizarRol(eq(99L), any(), any()))
                 .thenThrow(new ResourceNotFoundException("Rol no encontrado"));
@@ -138,9 +139,9 @@ class RolControllerTest {
     }
 
     @Test
-    @DisplayName("PUT /api/roles/{id} con MANAGER devuelve 403")
-    @WithMockUser(roles = "MANAGER")
-    void actualizar_noAdmin_403() throws Exception {
+    @DisplayName("PUT /api/roles/{id} sin ROLES:EDITAR devuelve 403")
+    @WithMockUser(authorities = "ROLES:VER")
+    void actualizar_sinPermiso_403() throws Exception {
         mockMvc.perform(put("/api/roles/5").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"Nuevo\"}"))
                 .andExpect(status().isForbidden());
@@ -149,33 +150,33 @@ class RolControllerTest {
     }
 
     // ---------------------------------------------------------------------
-    // Eliminar (ADMIN)
+    // Eliminar (ROLES:ELIMINAR)
     // ---------------------------------------------------------------------
 
     @Test
-    @DisplayName("DELETE /api/roles/{id} con ADMIN devuelve 204")
-    @WithMockUser(roles = "ADMIN")
-    void eliminar_admin_204() throws Exception {
+    @DisplayName("DELETE /api/roles/{id} con ROLES:ELIMINAR devuelve 204")
+    @WithMockUser(authorities = "ROLES:ELIMINAR")
+    void eliminar_conPermiso_204() throws Exception {
         mockMvc.perform(delete("/api/roles/9")).andExpect(status().isNoContent());
         verify(rolService).eliminarRol(9L);
     }
 
     @Test
-    @DisplayName("DELETE /api/roles/{id} con MANAGER devuelve 403")
-    @WithMockUser(roles = "MANAGER")
-    void eliminar_noAdmin_403() throws Exception {
+    @DisplayName("DELETE /api/roles/{id} sin ROLES:ELIMINAR devuelve 403")
+    @WithMockUser(authorities = "ROLES:VER")
+    void eliminar_sinPermiso_403() throws Exception {
         mockMvc.perform(delete("/api/roles/9")).andExpect(status().isForbidden());
         verify(rolService, never()).eliminarRol(anyLong());
     }
 
     // ---------------------------------------------------------------------
-    // Asignar permisos (ADMIN)
+    // Asignar permisos (ROLES:ASIGNAR)
     // ---------------------------------------------------------------------
 
     @Test
-    @DisplayName("PUT /api/roles/{id}/permisos con ADMIN asigna permisos (200)")
-    @WithMockUser(roles = "ADMIN")
-    void asignarPermisos_admin_ok() throws Exception {
+    @DisplayName("PUT /api/roles/{id}/permisos con ROLES:ASIGNAR asigna permisos (200)")
+    @WithMockUser(authorities = "ROLES:ASIGNAR")
+    void asignarPermisos_conPermiso_ok() throws Exception {
         when(rolService.asignarPermisos(eq(1L), anySet())).thenReturn(Map.of("id", 1));
 
         mockMvc.perform(put("/api/roles/1/permisos").contentType(MediaType.APPLICATION_JSON)
@@ -186,9 +187,9 @@ class RolControllerTest {
     }
 
     @Test
-    @DisplayName("PUT /api/roles/{id}/permisos con MANAGER devuelve 403")
-    @WithMockUser(roles = "MANAGER")
-    void asignarPermisos_noAdmin_403() throws Exception {
+    @DisplayName("PUT /api/roles/{id}/permisos sin ROLES:ASIGNAR devuelve 403")
+    @WithMockUser(authorities = "ROLES:VER")
+    void asignarPermisos_sinPermiso_403() throws Exception {
         mockMvc.perform(put("/api/roles/1/permisos").contentType(MediaType.APPLICATION_JSON)
                         .content("[\"CLIENTES:VER\"]"))
                 .andExpect(status().isForbidden());

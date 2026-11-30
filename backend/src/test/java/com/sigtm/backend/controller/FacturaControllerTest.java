@@ -286,6 +286,99 @@ class FacturaControllerTest {
     }
 
     @Test
+    @DisplayName("POST /api/facturas/{id}/nota-credito con FACTURAS:ELIMINAR emite la nota")
+    @WithMockUser(authorities = "FACTURAS:ELIMINAR")
+    void notaCredito_ok() throws Exception {
+        when(facturaService.emitirNotaCredito(45L, "Devolución total"))
+                .thenReturn(Map.of("id", 1, "number", "NC-F001-00000045", "status", "EMITIDA"));
+
+        mockMvc.perform(post("/api/facturas/45/nota-credito")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"Devolución total\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.number").value("NC-F001-00000045"))
+                .andExpect(jsonPath("$.status").value("EMITIDA"));
+
+        verify(facturaService).emitirNotaCredito(45L, "Devolución total");
+    }
+
+    @Test
+    @DisplayName("POST /api/facturas/{id}/nota-credito sin motivo devuelve 400")
+    @WithMockUser(authorities = "FACTURAS:ELIMINAR")
+    void notaCredito_sinMotivo_400() throws Exception {
+        mockMvc.perform(post("/api/facturas/45/nota-credito")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"  \"}"))
+                .andExpect(status().isBadRequest());
+
+        verify(facturaService, never()).emitirNotaCredito(any(), any());
+    }
+
+    @Test
+    @DisplayName("POST /api/facturas/{id}/nota-credito sin FACTURAS:ELIMINAR devuelve 403")
+    @WithMockUser(authorities = "FACTURAS:VER")
+    void notaCredito_sinPermiso_403() throws Exception {
+        mockMvc.perform(post("/api/facturas/45/nota-credito")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"Devolución total\"}"))
+                .andExpect(status().isForbidden());
+
+        verify(facturaService, never()).emitirNotaCredito(any(), any());
+    }
+
+    @Test
+    @DisplayName("POST /api/facturas/{id}/nota-credito inexistente devuelve 404")
+    @WithMockUser(authorities = "FACTURAS:ELIMINAR")
+    void notaCredito_inexistente_404() throws Exception {
+        when(facturaService.emitirNotaCredito(99L, "Devolución total"))
+                .thenThrow(new ResourceNotFoundException("Factura no encontrada"));
+
+        mockMvc.perform(post("/api/facturas/99/nota-credito")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"Devolución total\"}"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    @DisplayName("POST /api/facturas/{id}/nota-credito sobre PENDING devuelve 400")
+    @WithMockUser(authorities = "FACTURAS:ELIMINAR")
+    void notaCredito_pendiente_400() throws Exception {
+        when(facturaService.emitirNotaCredito(45L, "Anulación"))
+                .thenThrow(new IllegalArgumentException(
+                        "No se puede emitir una nota de crédito de un comprobante pendiente; usa Anular"));
+
+        mockMvc.perform(post("/api/facturas/45/nota-credito")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"Anulación\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("pendiente")));
+    }
+
+    @Test
+    @DisplayName("GET /api/facturas/{id}/notas-credito devuelve las notas del comprobante")
+    @WithMockUser(authorities = "FACTURAS:VER")
+    void notasCredito_ok() throws Exception {
+        when(facturaService.obtenerNotasCredito(45L)).thenReturn(List.of(Map.of(
+                "id", 1,
+                "number", "NC-F001-00000045",
+                "reason", "Devolución total",
+                "amount", 118.0)));
+
+        mockMvc.perform(get("/api/facturas/45/notas-credito"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].number").value("NC-F001-00000045"))
+                .andExpect(jsonPath("$[0].reason").value("Devolución total"));
+    }
+
+    @Test
+    @DisplayName("GET /api/facturas/{id}/notas-credito sin FACTURAS:VER devuelve 403")
+    @WithMockUser(authorities = {})
+    void notasCredito_sinPermiso_403() throws Exception {
+        mockMvc.perform(get("/api/facturas/45/notas-credito")).andExpect(status().isForbidden());
+        verify(facturaService, never()).obtenerNotasCredito(any());
+    }
+
+    @Test
     @DisplayName("GET /api/facturas/{id}/pdf acepta FACTURAS:EXPORTAR")
     @WithMockUser(authorities = "FACTURAS:EXPORTAR")
     void descargarPdf_conExportar_ok() throws Exception {

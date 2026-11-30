@@ -112,3 +112,12 @@ export const setUserActive = async (id: number, active: boolean): Promise<UserIn
   const response = await api.patch(`/usuarios/${id}/estado`, null, { params: { active } });
   return response.data;
 };
+
+/**
+ * Da de baja lógica un usuario. La cuenta queda inactiva pero conserva sus datos
+ * y puede reactivarse con {@link setUserActive}.
+ */
+export const deleteUser = async (id: number): Promise<UserInfo> => {
+  const response = await api.delete(`/usuarios/${id}`);
+  return response.data;
+};

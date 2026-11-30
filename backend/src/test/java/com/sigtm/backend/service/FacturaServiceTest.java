@@ -4,7 +4,9 @@ import com.sigtm.backend.exception.DuplicateResourceException;
 import com.sigtm.backend.exception.ResourceNotFoundException;
 import com.sigtm.backend.model.*;
 import com.sigtm.backend.repository.FacturaRepository;
+import com.sigtm.backend.repository.NotaCreditoRepository;
 import com.sigtm.backend.repository.OrdenTrabajoRepository;
+import com.sigtm.backend.repository.UsuarioRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -28,9 +30,11 @@ class FacturaServiceTest {
     @Mock private OrdenTrabajoRepository ordenes;
     @Mock private AuditoriaService auditoria;
     @Mock private CorrelativoComprobanteService correlativos;
+    @Mock private NotaCreditoRepository notas;
+    @Mock private UsuarioRepository usuarios;
 
     private FacturaService service() {
-        return new FacturaService(facturas, ordenes, auditoria, correlativos);
+        return new FacturaService(facturas, ordenes, auditoria, correlativos, notas, usuarios);
     }
 
     @Test
@@ -237,6 +241,112 @@ class FacturaServiceTest {
         when(facturas.findById(99L)).thenReturn(Optional.empty());
         assertEquals("Factura no encontrada",
                 assertThrows(ResourceNotFoundException.class, () -> service().obtenerPorId(99L)).getMessage());
+    }
+
+    @Test
+    void emiteNotaCreditoSobreComprobantePagadoYAnulaLaFactura() {
+        Factura factura = Factura.builder().id(12L).invoiceNumber("F001-00000012")
+                .documentType(TipoComprobante.FACTURA).status("PAID")
+                .totalAmount(new BigDecimal("118.00")).build();
+        when(facturas.findById(12L)).thenReturn(Optional.of(factura));
+        when(facturas.save(factura)).thenReturn(factura);
+        when(notas.save(any())).thenAnswer(invocation -> {
+            NotaCredito nota = invocation.getArgument(0);
+            nota.setId(3L);
+            return nota;
+        });
+
+        Map<String, Object> result = service().emitirNotaCredito(12L, "  Devolución total  ");
+
+        assertEquals("NC-F001-00000012", result.get("number"));
+        assertEquals("Devolución total", result.get("reason"));
+        assertEquals(new BigDecimal("118.00"), result.get("amount"));
+        assertEquals("EMITIDA", result.get("status"));
+        assertEquals(12L, result.get("invoiceId"));
+        assertEquals("CANCELLED", factura.getStatus());
+        verify(auditoria).registrar(eq("CREATE"), eq("NOTA_CREDITO"), eq(3L), contains("Devolución total"));
+        verify(auditoria).registrar(eq("UPDATE"), eq("FACTURA"), eq(12L), contains("nota de crédito"));
+    }
+
+    @Test
+    void rechazaNotaCreditoSobreComprobantePendiente() {
+        Factura factura = Factura.builder().id(13L).invoiceNumber("F001-00000013").status("PENDING").build();
+        when(facturas.findById(13L)).thenReturn(Optional.of(factura));
+
+        assertTrue(assertThrows(IllegalArgumentException.class,
+                () -> service().emitirNotaCredito(13L, "Anulación")).getMessage().contains("Anular"));
+        verify(notas, never()).save(any());
+        verify(facturas, never()).save(any());
+        verifyNoInteractions(auditoria);
+    }
+
+    @Test
+    void rechazaNotaCreditoSobreComprobanteYaAnuladoConNota() {
+        Factura conNota = Factura.builder().id(14L).invoiceNumber("F001-00000014").status("CANCELLED").build();
+        when(facturas.findById(14L)).thenReturn(Optional.of(conNota));
+        when(notas.findByInvoiceIdOrderByIssuedAtDesc(14L)).thenReturn(List.of(
+                NotaCredito.builder().id(1L).number("NC-F001-00000014").reason("Devolución").build()));
+        assertTrue(assertThrows(IllegalArgumentException.class,
+                () -> service().emitirNotaCredito(14L, "Otra devolución")).getMessage().contains("ya tiene una nota"));
+
+        Factura anuladaSinNota = Factura.builder().id(15L).invoiceNumber("F001-00000015").status("CANCELLED").build();
+        when(facturas.findById(15L)).thenReturn(Optional.of(anuladaSinNota));
+        when(notas.findByInvoiceIdOrderByIssuedAtDesc(15L)).thenReturn(List.of());
+        assertTrue(assertThrows(IllegalArgumentException.class,
+                () -> service().emitirNotaCredito(15L, "Anulación")).getMessage().contains("ya está anulado"));
+
+        verify(notas, never()).save(any());
+        verify(facturas, never()).save(any());
+    }
+
+    @Test
+    void rechazaNotaCreditoSiElComprobanteNoExiste() {
+        when(facturas.findById(404L)).thenReturn(Optional.empty());
+
+        assertEquals("Factura no encontrada", assertThrows(ResourceNotFoundException.class,
+                () -> service().emitirNotaCredito(404L, "Devolución")).getMessage());
+        verifyNoInteractions(notas, auditoria);
+    }
+
+    @Test
+    void listaNotasCreditoDelComprobanteYValidaSuExistencia() {
+        NotaCredito nota = NotaCredito.builder().id(8L).number("NC-F001-00000012")
+                .invoice(Factura.builder().id(12L).invoiceNumber("F001-00000012").build())
+                .reason("Devolución total").amount(new BigDecimal("118.00"))
+                .issuedAt(LocalDateTime.now()).status("EMITIDA").build();
+        when(facturas.existsById(12L)).thenReturn(true);
+        when(notas.findByInvoiceIdOrderByIssuedAtDesc(12L)).thenReturn(List.of(nota));
+
+        List<Map<String, Object>> resultado = service().obtenerNotasCredito(12L);
+
+        assertEquals(1, resultado.size());
+        assertEquals("NC-F001-00000012", resultado.get(0).get("number"));
+        assertEquals("Devolución total", resultado.get(0).get("reason"));
+
+        when(facturas.existsById(99L)).thenReturn(false);
+        assertEquals("Factura no encontrada",
+                assertThrows(ResourceNotFoundException.class,
+                        () -> service().obtenerNotasCredito(99L)).getMessage());
+    }
+
+    @Test
+    void detalleDeFacturaIncluyeSusNotasCredito() {
+        Factura factura = Factura.builder().id(12L).invoiceNumber("F001-00000012")
+                .documentType(TipoComprobante.FACTURA).status("CANCELLED")
+                .issueDate(LocalDateTime.now()).totalAmount(new BigDecimal("118.00")).build();
+        NotaCredito nota = NotaCredito.builder().id(8L).number("NC-F001-00000012")
+                .invoice(factura).reason("Devolución total").amount(new BigDecimal("118.00"))
+                .issuedAt(LocalDateTime.now()).status("EMITIDA").build();
+        when(facturas.findById(12L)).thenReturn(Optional.of(factura));
+        when(notas.findByInvoiceIdOrderByIssuedAtDesc(12L)).thenReturn(List.of(nota));
+
+        Map<String, Object> detalle = service().obtenerPorId(12L);
+
+        assertTrue(detalle.containsKey("creditNotes"));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> creditNotes = (List<Map<String, Object>>) detalle.get("creditNotes");
+        assertEquals(1, creditNotes.size());
+        assertEquals("NC-F001-00000012", creditNotes.get(0).get("number"));
     }
 
     private OrdenTrabajo orden(String status, String documentNumber) {

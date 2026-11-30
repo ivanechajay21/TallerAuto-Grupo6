@@ -4,13 +4,20 @@ import com.sigtm.backend.exception.DuplicateResourceException;
 import com.sigtm.backend.exception.ResourceNotFoundException;
 import com.sigtm.backend.model.Factura;
 import com.sigtm.backend.model.ItemOrdenTrabajo;
+import com.sigtm.backend.model.NotaCredito;
 import com.sigtm.backend.model.OrdenTrabajo;
 import com.sigtm.backend.model.TipoComprobante;
 import com.sigtm.backend.model.TipoDocumento;
+import com.sigtm.backend.model.Usuario;
 import com.sigtm.backend.repository.FacturaRepository;
+import com.sigtm.backend.repository.NotaCreditoRepository;
 import com.sigtm.backend.repository.OrdenTrabajoRepository;
+import com.sigtm.backend.repository.UsuarioRepository;
+import com.sigtm.backend.security.services.UserDetailsImpl;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -31,7 +38,7 @@ import java.util.Set;
  *
  * <p>Los importes se calculan a partir de los ítems de la orden aplicando un IGV del
  * 18 %. Cada emisión reserva un correlativo propio de la serie de factura o de
- * boleta y toda emisión o pago queda registrado en la auditoría.</p>
+ * boleta y toda emisión, pago o nota de crédito queda registrado en la auditoría.</p>
  */
 @Service
 @RequiredArgsConstructor
@@ -44,6 +51,8 @@ public class FacturaService {
     private final OrdenTrabajoRepository ordenTrabajoRepository;
     private final AuditoriaService auditoriaService;
     private final CorrelativoComprobanteService correlativoComprobanteService;
+    private final NotaCreditoRepository notaCreditoRepository;
+    private final UsuarioRepository usuarioRepository;
 
     /**
      * Lista todos los comprobantes emitidos, con el resumen de la orden de trabajo asociada.
@@ -58,14 +67,20 @@ public class FacturaService {
     /**
      * Obtiene un comprobante por su identificador.
      *
+     * <p>El detalle incluye las notas de crédito emitidas para el comprobante bajo la
+     * clave {@code creditNotes}, sin alterar el resto de claves existentes.</p>
+     *
      * @param id identificador del comprobante
      * @return el comprobante solicitado en formato {@code Map}
      * @throws ResourceNotFoundException si el comprobante no existe
      */
     @Transactional(readOnly = true)
     public Map<String, Object> obtenerPorId(Long id) {
-        return aMapa(facturaRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Factura no encontrada")));
+        Factura factura = facturaRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Factura no encontrada"));
+        Map<String, Object> detalle = aMapa(factura);
+        detalle.put("creditNotes", notasDe(factura.getId()));
+        return detalle;
     }
 
     /**
@@ -202,8 +217,10 @@ public class FacturaService {
     }
 
     /**
-     * Anula un comprobante pendiente. Un comprobante pagado no se anula sin
-     * una nota de crédito; el flujo actual solo permite anular pendientes.
+     * Anula un comprobante pendiente.
+     *
+     * <p>Un comprobante pagado no se anula por esta vía: debe emitirse una nota de
+     * crédito con {@link #emitirNotaCredito(Long, String)}.</p>
      */
     @Transactional
     public Map<String, Object> anularFactura(Long id) {
@@ -220,6 +237,122 @@ public class FacturaService {
         auditoriaService.registrar("UPDATE", "FACTURA", guardada.getId(),
                 "Anulación de " + etiqueta(guardada) + " " + guardada.getInvoiceNumber());
         return aMapa(guardada);
+    }
+
+    /**
+     * Emite una nota de crédito que anula un comprobante ya pagado.
+     *
+     * <p>Solo se admite sobre comprobantes en estado {@code PAID}. El importe de la
+     * nota es el total del comprobante y su emisión deja el comprobante en estado
+     * {@code CANCELLED}. Un comprobante pendiente debe anularse con el flujo normal y
+     * uno ya anulado con nota no admite una segunda nota. No se revierte stock porque
+     * el comprobante no mueve inventario.</p>
+     *
+     * @param id     identificador del comprobante pagado
+     * @param reason motivo de la anulación
+     * @return la nota de crédito emitida en formato {@code Map}
+     * @throws ResourceNotFoundException si el comprobante no existe
+     * @throws IllegalArgumentException  si el estado del comprobante no permite la nota
+     */
+    @Transactional
+    public Map<String, Object> emitirNotaCredito(Long id, String reason) {
+        Factura factura = facturaRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Factura no encontrada"));
+
+        if ("PENDING".equals(factura.getStatus())) {
+            throw new IllegalArgumentException(
+                    "No se puede emitir una nota de crédito de un comprobante pendiente; usa Anular");
+        }
+        if ("CANCELLED".equals(factura.getStatus())) {
+            if (!notaCreditoRepository.findByInvoiceIdOrderByIssuedAtDesc(id).isEmpty()) {
+                throw new IllegalArgumentException("El comprobante ya tiene una nota de crédito emitida");
+            }
+            throw new IllegalArgumentException("El comprobante ya está anulado");
+        }
+        if (!"PAID".equals(factura.getStatus())) {
+            throw new IllegalArgumentException("Solo se puede emitir una nota de crédito sobre un comprobante pagado");
+        }
+
+        String motivo = reason != null ? reason.trim() : "";
+        if (motivo.isEmpty()) {
+            throw new IllegalArgumentException("El motivo de la nota de crédito es obligatorio");
+        }
+        if (motivo.length() > 500) {
+            throw new IllegalArgumentException("El motivo no puede superar los 500 caracteres");
+        }
+
+        BigDecimal importe = factura.getTotalAmount() != null ? factura.getTotalAmount() : BigDecimal.ZERO;
+        NotaCredito nota = NotaCredito.builder()
+                .number("NC-" + factura.getInvoiceNumber())
+                .invoice(factura)
+                .reason(motivo)
+                .amount(importe)
+                .issuedAt(LocalDateTime.now())
+                .issuedBy(usuarioActual())
+                .status("EMITIDA")
+                .build();
+        NotaCredito guardada = notaCreditoRepository.save(nota);
+
+        factura.setStatus("CANCELLED");
+        facturaRepository.save(factura);
+
+        auditoriaService.registrar("CREATE", "NOTA_CREDITO", guardada.getId(),
+                "Emisión de nota de crédito " + guardada.getNumber() + " para " + etiqueta(factura)
+                        + " " + factura.getInvoiceNumber() + " (total S/ " + guardada.getAmount() + "): " + motivo);
+        auditoriaService.registrar("UPDATE", "FACTURA", factura.getId(),
+                "Anulación de " + etiqueta(factura) + " " + factura.getInvoiceNumber()
+                        + " mediante nota de crédito " + guardada.getNumber());
+        return aMapaNota(guardada);
+    }
+
+    /**
+     * Lista las notas de crédito emitidas para un comprobante.
+     *
+     * @param invoiceId identificador del comprobante
+     * @return las notas de crédito de la más reciente a la más antigua
+     * @throws ResourceNotFoundException si el comprobante no existe
+     */
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> obtenerNotasCredito(Long invoiceId) {
+        if (!facturaRepository.existsById(invoiceId)) {
+            throw new ResourceNotFoundException("Factura no encontrada");
+        }
+        return notasDe(invoiceId);
+    }
+
+    private List<Map<String, Object>> notasDe(Long invoiceId) {
+        return notaCreditoRepository.findByInvoiceIdOrderByIssuedAtDesc(invoiceId).stream()
+                .map(this::aMapaNota)
+                .toList();
+    }
+
+    private Map<String, Object> aMapaNota(NotaCredito nota) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", nota.getId());
+        m.put("number", nota.getNumber());
+        m.put("invoiceId", nota.getInvoice() != null ? nota.getInvoice().getId() : null);
+        m.put("invoiceNumber", nota.getInvoice() != null ? nota.getInvoice().getInvoiceNumber() : null);
+        m.put("reason", nota.getReason());
+        m.put("amount", nota.getAmount());
+        m.put("issuedAt", nota.getIssuedAt() != null
+                ? nota.getIssuedAt().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME) : null);
+        m.put("issuedBy", nota.getIssuedBy() != null ? nota.getIssuedBy().getUsername() : null);
+        m.put("status", nota.getStatus());
+        return m;
+    }
+
+    /**
+     * Resuelve el usuario autenticado desde el contexto de seguridad.
+     *
+     * @return el usuario actual o {@code null} si no hay una sesión autenticada
+     */
+    private Usuario usuarioActual() {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication != null && authentication.isAuthenticated()
+                && authentication.getPrincipal() instanceof UserDetailsImpl principal) {
+            return usuarioRepository.findById(principal.getId()).orElse(null);
+        }
+        return null;
     }
 
     private String normalizarDocumento(OrdenTrabajo workOrder) {

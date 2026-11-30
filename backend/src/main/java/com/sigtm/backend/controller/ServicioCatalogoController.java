@@ -93,4 +93,20 @@ public class ServicioCatalogoController {
     public ResponseEntity<ServicioCatalogo> actualizarServicio(@PathVariable Long id, @RequestBody ServicioCatalogo servicio) {
         return ResponseEntity.ok(servicioCatalogoService.actualizarServicio(id, servicio));
     }
+
+    /**
+     * Desactiva un servicio del catálogo (eliminación lógica).
+     *
+     * <p>Exige {@code CONFIGURACION:EDITAR}. Las órdenes históricas que usan el
+     * servicio conservan su referencia; el servicio deja de ofrecerse en las nuevas.</p>
+     *
+     * @param id identificador del servicio
+     * @return respuesta sin contenido (204)
+     */
+    @DeleteMapping("/{id}")
+    @PreAuthorize("hasAuthority('CONFIGURACION:EDITAR')")
+    public ResponseEntity<Void> eliminarServicio(@PathVariable Long id) {
+        servicioCatalogoService.eliminarServicio(id);
+        return ResponseEntity.noContent().build();
+    }
 }

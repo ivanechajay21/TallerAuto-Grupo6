@@ -551,7 +551,7 @@ export default function VehicleInspector({
               {count > 0 && (
                 <span
                   className={cn(
-                    'flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold',
+                    'flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold',
                     sel ? 'bg-white dark:bg-slate-900/25 text-white' : 'bg-red-500 text-white'
                   )}
                 >

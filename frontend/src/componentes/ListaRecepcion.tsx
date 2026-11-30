@@ -21,21 +21,33 @@ import {
   ShieldCheck,
   Clock,
   AlertCircle,
+  Pencil,
+  Ban,
 } from 'lucide-react';
 import { cn } from '../lib/utilidades';
-import { getAllReceptions, emitOrderFromReception } from '../servicios/recepcionServicio';
-import type { Reception } from '../servicios/recepcionServicio';
+import {
+  getAllReceptions,
+  emitOrderFromReception,
+  updateReception,
+  annulReception,
+  deliverReception,
+} from '../servicios/recepcionServicio';
+import type { Reception, UpdateReceptionRequest } from '../servicios/recepcionServicio';
 import { useToast } from './interfaz/Avisos';
 import Modal from './interfaz/Modal';
+import ConfirmDialog from './interfaz/DialogoConfirmacion';
 import { usePermissions } from '../contexto/ContextoPermisos';
 import usePagination from '../hooks/usePaginacion';
 import Pagination from './interfaz/Paginacion';
 
 const RECEP_STATUS: Record<string, { label: string; cls: string }> = {
   RECIBIDO: { label: 'Recibido', cls: 'bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-400' },
-  CON_ORDEN: { label: 'Con orden', cls: 'bg-violet-50 text-violet-700 dark:bg-violet-500/15 dark:text-violet-400' },
+  CON_ORDEN: { label: 'Con orden', cls: 'bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-400' },
   ENTREGADO: { label: 'Entregado', cls: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400' },
+  ANULADA: { label: 'Anulada', cls: 'bg-red-50 text-red-700 dark:bg-red-500/15 dark:text-red-400' },
 };
+
+const FUEL_LEVELS = ['Tanque lleno', '3/4', '1/2', '1/4', 'Reserva', 'Vacío'];
 
 const PHOTO_LABELS: Record<string, string> = {
   FRONT: 'Frente',
@@ -53,18 +65,26 @@ const formatDate = (iso: string) =>
 const formatTime = (iso: string) =>
   new Date(iso).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' });
 
-type RecepStatusFilter = 'TODAS' | 'RECIBIDO' | 'CON_ORDEN' | 'ENTREGADO';
+type RecepStatusFilter = 'TODAS' | 'RECIBIDO' | 'CON_ORDEN' | 'ENTREGADO' | 'ANULADA';
 
 export default function ReceptionList() {
   const toast = useToast();
   const { hasPermission } = usePermissions();
   const canCreateOrder = hasPermission('RECEPCION:CREAR');
+  const canEdit = hasPermission('RECEPCION:EDITAR');
+  const canAnnul = hasPermission('RECEPCION:CAMBIAR_ESTADO');
+  const canDeliver = hasPermission('RECEPCION:CAMBIAR_ESTADO');
   const [receptions, setReceptions] = useState<Reception[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<RecepStatusFilter>('TODAS');
   const [emittingId, setEmittingId] = useState<number | null>(null);
   const [detail, setDetail] = useState<Reception | null>(null);
+  const [editing, setEditing] = useState<Reception | null>(null);
+  const [annulling, setAnnulling] = useState<Reception | null>(null);
+  const [annulBusy, setAnnulBusy] = useState(false);
+  const [delivering, setDelivering] = useState<Reception | null>(null);
+  const [deliverBusy, setDeliverBusy] = useState(false);
 
   const fetchReceptions = useCallback(async () => {
     setLoading(true);
@@ -120,7 +140,7 @@ export default function ReceptionList() {
   const toneClasses: Record<string, string> = {
     blue: 'bg-blue-50 text-blue-600 dark:bg-blue-500/15 dark:text-blue-300',
     amber: 'bg-amber-50 text-amber-600 dark:bg-amber-500/15 dark:text-amber-300',
-    violet: 'bg-violet-50 text-violet-600 dark:bg-violet-500/15 dark:text-violet-300',
+    violet: 'bg-blue-50 text-blue-600 dark:bg-blue-500/15 dark:text-blue-300',
     emerald: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-300',
   };
 
@@ -137,10 +157,46 @@ export default function ReceptionList() {
     }
   };
 
+  const handleAnnul = async () => {
+    if (!annulling) return;
+    setAnnulBusy(true);
+    try {
+      await annulReception(annulling.id);
+      toast.success('Recepción anulada', `La recepción ${annulling.code} quedó anulada.`);
+      setAnnulling(null);
+      await fetchReceptions();
+    } catch (err: any) {
+      toast.error('Error', err?.response?.data?.message || 'No se pudo anular la recepción.');
+    } finally {
+      setAnnulBusy(false);
+    }
+  };
+
+  const handleDeliver = async () => {
+    if (!delivering) return;
+    setDeliverBusy(true);
+    try {
+      await deliverReception(delivering.id);
+      toast.success('Vehículo entregado', `La recepción ${delivering.code} quedó entregada.`);
+      setDelivering(null);
+      await fetchReceptions();
+    } catch (err: any) {
+      toast.error(
+        'No se pudo entregar',
+        err?.response?.data?.message || 'No se pudo registrar la entrega del vehículo.'
+      );
+    } finally {
+      setDeliverBusy(false);
+    }
+  };
+
   const renderActions = (r: Reception) => {
-    const canEmit = !r.workOrderNumber && canCreateOrder;
+    const open = !r.workOrderNumber && r.status !== 'ANULADA';
+    const canEmit = open && canCreateOrder;
+    const canEditRow = open && canEdit;
+    const canAnnulRow = open && canAnnul;
     return (
-      <div className="flex items-center justify-end gap-1.5">
+      <div className="flex flex-wrap items-center justify-end gap-1.5">
         <button
           onClick={() => setDetail(r)}
           className="rounded-lg p-2 text-slate-400 transition hover:bg-blue-50 hover:text-blue-600 dark:text-slate-500 dark:hover:bg-blue-500/10 dark:hover:text-blue-400"
@@ -149,11 +205,41 @@ export default function ReceptionList() {
         >
           <Eye size={16} />
         </button>
+        {canDeliver && r.status === 'CON_ORDEN' && (
+          <button
+            onClick={() => setDelivering(r)}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-500"
+            title="Registrar entrega del vehículo"
+            aria-label={`Entregar ${r.code}`}
+          >
+            <PackageCheck size={13} /> Entregar
+          </button>
+        )}
+        {canEditRow && (
+          <button
+            onClick={() => setEditing(r)}
+            className="rounded-lg p-2 text-slate-400 transition hover:bg-amber-50 hover:text-amber-600 dark:text-slate-500 dark:hover:bg-amber-500/10 dark:hover:text-amber-400"
+            title="Editar datos de la recepción"
+            aria-label={`Editar ${r.code}`}
+          >
+            <Pencil size={16} />
+          </button>
+        )}
+        {canAnnulRow && (
+          <button
+            onClick={() => setAnnulling(r)}
+            className="rounded-lg p-2 text-slate-400 transition hover:bg-red-50 hover:text-red-600 dark:text-slate-500 dark:hover:bg-red-500/10 dark:hover:text-red-400"
+            title="Anular recepción"
+            aria-label={`Anular ${r.code}`}
+          >
+            <Ban size={16} />
+          </button>
+        )}
         {canEmit ? (
           <button
             onClick={() => handleEmit(r)}
             disabled={emittingId === r.id}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-blue-600 to-indigo-600 px-3 py-2 text-xs font-semibold text-white shadow-sm transition hover:from-blue-500 hover:to-indigo-500 disabled:opacity-60"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-blue-600 to-blue-500 px-3 py-2 text-xs font-semibold text-white shadow-sm transition hover:from-blue-500 hover:to-blue-500 disabled:opacity-60"
             title="Emitir orden de trabajo"
           >
             {emittingId === r.id ? (
@@ -166,11 +252,11 @@ export default function ReceptionList() {
             )}
             Emitir orden
           </button>
-        ) : (
+        ) : r.workOrderNumber ? (
           <span className="rounded-lg bg-slate-100 px-2.5 py-2 text-[11px] font-medium text-slate-500 dark:bg-slate-800 dark:text-slate-400">
             Orden emitida
           </span>
-        )}
+        ) : null}
       </div>
     );
   };
@@ -193,7 +279,7 @@ export default function ReceptionList() {
             <div className={cn('flex h-8 w-8 items-center justify-center rounded-xl sm:h-9 sm:w-9', toneClasses[card.tone])}>
               <card.icon size={17} />
             </div>
-            <p className="mt-2 text-lg font-bold text-slate-900 dark:text-white sm:mt-3 sm:text-xl">{card.value}</p>
+            <p className="mt-2 text-lg font-bold tabular-nums text-slate-900 dark:text-white sm:mt-3 sm:text-xl">{card.value}</p>
             <p className="text-xs text-slate-500 dark:text-slate-400">{card.label}</p>
           </button>
         ))}
@@ -234,6 +320,7 @@ export default function ReceptionList() {
                   ['RECIBIDO', 'Recibidas'],
                   ['CON_ORDEN', 'Con orden'],
                   ['ENTREGADO', 'Entregadas'],
+                  ['ANULADA', 'Anuladas'],
                 ] as const
               ).map(([key, label]) => (
                 <button
@@ -250,7 +337,7 @@ export default function ReceptionList() {
                   {label}
                 </button>
               ))}
-              <span className="text-sm font-medium text-slate-500 dark:text-slate-400">
+              <span className="text-sm font-medium tabular-nums text-slate-500 dark:text-slate-400">
                 {filtered.length} {filtered.length === 1 ? 'recepción' : 'recepciones'}
               </span>
               <button
@@ -271,10 +358,20 @@ export default function ReceptionList() {
             ))}
           </div>
         ) : filtered.length === 0 ? (
-          <div className="m-5 rounded-xl border border-dashed border-slate-200 py-14 text-center text-sm text-slate-400 dark:border-slate-700 dark:text-slate-500">
-            {search || statusFilter !== 'TODAS'
-              ? 'No se encontraron recepciones con los filtros seleccionados.'
-              : 'Aún no hay recepciones registradas.'}
+          <div className="m-5 flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-slate-50/50 px-5 py-14 text-center dark:border-slate-700 dark:bg-slate-800/20">
+            <span className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-white text-slate-400 shadow-sm dark:bg-slate-900 dark:text-slate-500">
+              <ClipboardList size={24} />
+            </span>
+            <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+              {search || statusFilter !== 'TODAS'
+                ? 'No se encontraron recepciones con los filtros seleccionados.'
+                : 'Aún no hay recepciones registradas.'}
+            </p>
+            <p className="mt-1 max-w-sm text-xs leading-relaxed text-slate-400 dark:text-slate-500">
+              {search || statusFilter !== 'TODAS'
+                ? 'Ajusta la búsqueda o los filtros para ver más recepciones.'
+                : 'Las recepciones de vehículos aparecerán aquí al registrarse.'}
+            </p>
           </div>
         ) : (
           <>
@@ -294,7 +391,7 @@ export default function ReceptionList() {
                           {formatDate(r.receptionDate)} · {formatTime(r.receptionDate)}
                         </p>
                       </div>
-                      <span className={cn('rounded-full px-2.5 py-1 text-[10px] font-semibold', st.cls)}>{st.label}</span>
+                      <span className={cn('rounded-full px-2.5 py-1 text-[11px] font-semibold', st.cls)}>{st.label}</span>
                     </div>
 
                     <div className="mt-3 flex items-center gap-2.5 rounded-xl bg-slate-50 px-3 py-2.5 dark:bg-slate-800/60">
@@ -312,13 +409,13 @@ export default function ReceptionList() {
                         </p>
                       </div>
                       {r.mileage != null && (
-                        <span className="flex shrink-0 items-center gap-1 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                        <span className="flex shrink-0 items-center gap-1 text-[11px] font-medium tabular-nums text-slate-500 dark:text-slate-400">
                           <Gauge size={12} /> {r.mileage.toLocaleString('es-ES')} km
                         </span>
                       )}
                     </div>
 
-                    <div className="mt-2 flex flex-wrap items-center gap-2 text-[10px] text-slate-500 dark:text-slate-400">
+                    <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
                       <span className="flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 dark:bg-slate-800">
                         <Camera size={10} /> {r.photos.length} fotos
                       </span>
@@ -331,7 +428,7 @@ export default function ReceptionList() {
                         </span>
                       )}
                       {r.workOrderNumber && (
-                        <Link to="/ordenes-trabajo" className="rounded-full bg-violet-50 px-2 py-0.5 font-semibold text-violet-600 dark:bg-violet-500/10 dark:text-violet-300">
+                        <Link to="/ordenes-trabajo" className="rounded-full bg-blue-50 px-2 py-0.5 font-semibold text-blue-600 dark:bg-blue-500/10 dark:text-blue-300">
                           {r.workOrderNumber}
                         </Link>
                       )}
@@ -348,14 +445,14 @@ export default function ReceptionList() {
             {/* Tabla escritorio */}
             <div className="hidden overflow-x-auto lg:block">
               <table className="w-full text-left text-sm">
-                <thead>
-                  <tr className="border-b border-slate-200 text-[11px] uppercase tracking-wider text-slate-400 dark:border-slate-700 dark:text-slate-500">
-                    <th className="px-4 py-3 font-semibold">Recepción</th>
-                    <th className="px-4 py-3 font-semibold">Vehículo</th>
-                    <th className="px-4 py-3 font-semibold">Cliente</th>
-                    <th className="px-4 py-3 font-semibold">Kilometraje</th>
-                    <th className="px-4 py-3 font-semibold">Estado</th>
-                    <th className="px-4 py-3 text-right font-semibold">Acciones</th>
+                <thead className="bg-slate-50/80 dark:bg-slate-800/60">
+                  <tr className="border-b border-slate-200 dark:border-slate-700">
+                    <th scope="col" className="px-4 py-3 text-left text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500 dark:text-slate-400">Recepción</th>
+                    <th scope="col" className="px-4 py-3 text-left text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500 dark:text-slate-400">Vehículo</th>
+                    <th scope="col" className="px-4 py-3 text-left text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500 dark:text-slate-400">Cliente</th>
+                    <th scope="col" className="px-4 py-3 text-right text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500 dark:text-slate-400">Kilometraje</th>
+                    <th scope="col" className="px-4 py-3 text-left text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500 dark:text-slate-400">Estado</th>
+                    <th scope="col" className="px-4 py-3 text-right text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500 dark:text-slate-400">Acciones</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -387,7 +484,7 @@ export default function ReceptionList() {
                             {r.vehicle.brand} {r.vehicle.model}
                             {r.vehicle.year ? ` (${r.vehicle.year})` : ''}
                           </p>
-                          <p className="mt-1 flex items-center gap-2 text-[10px] text-slate-400 dark:text-slate-500">
+                          <p className="mt-1 flex items-center gap-2 text-[11px] tabular-nums text-slate-400 dark:text-slate-500">
                             <span className="flex items-center gap-1"><Camera size={10} /> {r.photos.length}</span>
                             <span className="flex items-center gap-1"><PackageCheck size={10} /> {r.accessories.length}</span>
                             {r.damages.length > 0 && <span className="font-semibold text-red-500">{r.damages.length} daños</span>}
@@ -398,14 +495,14 @@ export default function ReceptionList() {
                             ? `${r.vehicle.customer.firstName} ${r.vehicle.customer.lastName}`
                             : '—'}
                         </td>
-                        <td className="px-4 py-3">
+                        <td className="px-4 py-3 text-right">
                           {r.mileage != null ? (
-                            <span className="flex items-center gap-1 text-slate-600 dark:text-slate-300">
+                            <span className="flex items-center justify-end gap-1 text-sm tabular-nums text-slate-600 dark:text-slate-300">
                               <Gauge size={13} className="text-slate-400 dark:text-slate-500" />
                               {r.mileage.toLocaleString('es-ES')} km
                             </span>
                           ) : (
-                            '—'
+                            <span className="text-slate-400 dark:text-slate-500">—</span>
                           )}
                         </td>
                         <td className="px-4 py-3">
@@ -414,7 +511,7 @@ export default function ReceptionList() {
                             <Link
                               to="/ordenes-trabajo"
                               title={`Ver la orden ${r.workOrderNumber} en órdenes de trabajo`}
-                              className="mt-1 block text-[11px] font-semibold text-violet-600 hover:underline"
+                              className="mt-1 block text-[11px] font-semibold text-blue-600 hover:underline"
                             >
                               {r.workOrderNumber}
                             </Link>
@@ -444,7 +541,245 @@ export default function ReceptionList() {
       </div>
 
       {detail && <ReceptionDetailModal reception={detail} onClose={() => setDetail(null)} />}
+
+      {editing && (
+        <ReceptionEditModal
+          reception={editing}
+          onClose={() => setEditing(null)}
+          onSaved={fetchReceptions}
+        />
+      )}
+
+      <ConfirmDialog
+        open={annulling !== null}
+        title="Anular recepción"
+        message={
+          annulling
+            ? `¿Confirmas la anulación de la recepción ${annulling.code} del vehículo ${annulling.vehicle.plate}? Esta acción no se puede deshacer.`
+            : ''
+        }
+        confirmLabel="Sí, anular"
+        busyLabel="Anulando..."
+        danger
+        busy={annulBusy}
+        onConfirm={handleAnnul}
+        onCancel={() => !annulBusy && setAnnulling(null)}
+      />
+
+      <ConfirmDialog
+        open={delivering !== null}
+        title="Entregar vehículo"
+        message={
+          delivering
+            ? `¿Confirmas la entrega del vehículo ${delivering.vehicle.plate} de la recepción ${delivering.code}? Si la orden ${delivering.workOrderNumber || ''} está lista, se finalizará y el vehículo quedará entregado.`
+            : ''
+        }
+        confirmLabel="Sí, entregar"
+        busyLabel="Entregando..."
+        danger={false}
+        busy={deliverBusy}
+        onConfirm={handleDeliver}
+        onCancel={() => !deliverBusy && setDelivering(null)}
+      />
     </div>
+  );
+}
+
+function ReceptionEditModal({
+  reception,
+  onClose,
+  onSaved,
+}: {
+  reception: Reception;
+  onClose: () => void;
+  onSaved: () => void | Promise<void>;
+}) {
+  const toast = useToast();
+  const [saving, setSaving] = useState(false);
+  const [form, setForm] = useState({
+    mileage: reception.mileage != null ? String(reception.mileage) : '',
+    fuelLevel: reception.fuelLevel ?? '',
+    exteriorState: reception.exteriorState ?? '',
+    generalState: reception.generalState ?? '',
+    accessories: reception.accessories.join(', '),
+    customerSymptoms: reception.customerSymptoms ?? '',
+    observations: reception.observations ?? '',
+  });
+
+  const inputClass =
+    'w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20 dark:border-slate-600 dark:bg-slate-950 dark:text-white dark:placeholder:text-slate-500';
+  const labelClass = 'mb-1.5 block text-xs font-semibold text-slate-600 dark:text-slate-300';
+
+  const handleSave = async () => {
+    const mileageText = form.mileage.trim();
+    const mileage = mileageText === '' ? undefined : Number(mileageText);
+    if (mileage !== undefined && (!Number.isFinite(mileage) || mileage < 0)) {
+      toast.error('Kilometraje inválido', 'Ingresa un número de kilometraje válido y no negativo.');
+      return;
+    }
+
+    const payload: UpdateReceptionRequest = {
+      mileage,
+      fuelLevel: form.fuelLevel,
+      exteriorState: form.exteriorState,
+      generalState: form.generalState,
+      accessories: form.accessories
+        .split(',')
+        .map((a) => a.trim())
+        .filter(Boolean),
+      customerSymptoms: form.customerSymptoms,
+      observations: form.observations,
+    };
+
+    setSaving(true);
+    try {
+      await updateReception(reception.id, payload);
+      toast.success('Recepción actualizada', `Se guardaron los cambios de ${reception.code}.`);
+      setSaving(false);
+      onClose();
+      await onSaved();
+    } catch (err: any) {
+      toast.error('Error', err?.response?.data?.message || 'No se pudieron guardar los cambios.');
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal
+      title={`Editar recepción ${reception.code}`}
+      description={`${reception.vehicle.plate} · ${reception.vehicle.brand} ${reception.vehicle.model}. Solo se editan los datos de inspección.`}
+      icon={Pencil}
+      size="lg"
+      onClose={onClose}
+      footer={
+        <>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={saving}
+            className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-50 disabled:opacity-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-800"
+          >
+            Cancelar
+          </button>
+          <button
+            type="button"
+            onClick={handleSave}
+            disabled={saving}
+            className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {saving && (
+              <svg className="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+              </svg>
+            )}
+            {saving ? 'Guardando...' : 'Guardar cambios'}
+          </button>
+        </>
+      }
+    >
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div>
+          <label htmlFor="edit-mileage" className={labelClass}>
+            Kilometraje (km)
+          </label>
+          <input
+            id="edit-mileage"
+            type="number"
+            min={0}
+            value={form.mileage}
+            onChange={(e) => setForm((f) => ({ ...f, mileage: e.target.value }))}
+            className={inputClass}
+            placeholder="Ej. 45200"
+          />
+        </div>
+        <div>
+          <label htmlFor="edit-fuel" className={labelClass}>
+            Nivel de combustible
+          </label>
+          <select
+            id="edit-fuel"
+            value={form.fuelLevel}
+            onChange={(e) => setForm((f) => ({ ...f, fuelLevel: e.target.value }))}
+            className={inputClass}
+          >
+            <option value="">Seleccionar...</option>
+            {FUEL_LEVELS.map((f) => (
+              <option key={f} value={f}>{f}</option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label htmlFor="edit-exterior" className={labelClass}>
+            Estado exterior
+          </label>
+          <input
+            id="edit-exterior"
+            value={form.exteriorState}
+            onChange={(e) => setForm((f) => ({ ...f, exteriorState: e.target.value }))}
+            className={inputClass}
+            placeholder="Ej. Lavado regular, sin pisos"
+            maxLength={2000}
+          />
+        </div>
+        <div>
+          <label htmlFor="edit-general" className={labelClass}>
+            Estado general
+          </label>
+          <input
+            id="edit-general"
+            value={form.generalState}
+            onChange={(e) => setForm((f) => ({ ...f, generalState: e.target.value }))}
+            className={inputClass}
+            placeholder="Ej. Operativo, sin ruidos"
+            maxLength={2000}
+          />
+        </div>
+        <div className="sm:col-span-2">
+          <label htmlFor="edit-accessories" className={labelClass}>
+            Accesorios entregados
+          </label>
+          <input
+            id="edit-accessories"
+            value={form.accessories}
+            onChange={(e) => setForm((f) => ({ ...f, accessories: e.target.value }))}
+            className={inputClass}
+            placeholder="Ej. Llave de rueda, Gata, Triángulo (separados por comas)"
+          />
+          <p className="mt-1 text-[11px] text-slate-400 dark:text-slate-500">
+            Separa cada accesorio con una coma. Déjalo vacío para quitar todos.
+          </p>
+        </div>
+        <div className="sm:col-span-2">
+          <label htmlFor="edit-symptoms" className={labelClass}>
+            Síntomas reportados por el cliente
+          </label>
+          <textarea
+            id="edit-symptoms"
+            rows={3}
+            value={form.customerSymptoms}
+            onChange={(e) => setForm((f) => ({ ...f, customerSymptoms: e.target.value }))}
+            className={cn(inputClass, 'resize-none')}
+            placeholder="Ej. Ruido al frenar, se enciende la luz del motor..."
+            maxLength={2000}
+          />
+        </div>
+        <div className="sm:col-span-2">
+          <label htmlFor="edit-observations" className={labelClass}>
+            Observaciones
+          </label>
+          <textarea
+            id="edit-observations"
+            rows={3}
+            value={form.observations}
+            onChange={(e) => setForm((f) => ({ ...f, observations: e.target.value }))}
+            className={cn(inputClass, 'resize-none')}
+            placeholder="Notas internas de la recepción..."
+            maxLength={2000}
+          />
+        </div>
+      </div>
+    </Modal>
   );
 }
 
@@ -480,7 +815,7 @@ function ReceptionDetailModal({ reception: r, onClose }: { reception: Reception;
           {r.workOrderNumber && (
             <Link
               to="/ordenes-trabajo"
-              className="inline-flex items-center justify-center gap-2 rounded-xl bg-violet-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-violet-500"
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-500"
             >
               <Wrench size={15} /> Ir a la orden
             </Link>
@@ -494,7 +829,7 @@ function ReceptionDetailModal({ reception: r, onClose }: { reception: Reception;
           <Clock size={12} /> {formatDate(r.receptionDate)} · {formatTime(r.receptionDate)}
         </span>
         {r.workOrderNumber && (
-          <Link to="/ordenes-trabajo" className="rounded-full bg-violet-50 px-2.5 py-1 text-[11px] font-semibold text-violet-700 hover:underline dark:bg-violet-500/15 dark:text-violet-300">
+          <Link to="/ordenes-trabajo" className="rounded-full bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-blue-700 hover:underline dark:bg-blue-500/15 dark:text-blue-300">
             {r.workOrderNumber}
           </Link>
         )}
@@ -509,8 +844,8 @@ function ReceptionDetailModal({ reception: r, onClose }: { reception: Reception;
         ].map((item) => (
           <div key={item.label} className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 dark:border-slate-700 dark:bg-slate-800/40">
             <item.icon size={15} className="text-blue-500" />
-            <p className="mt-2 truncate text-sm font-bold text-slate-900 dark:text-white">{item.value}</p>
-            <p className="text-[10px] uppercase tracking-wide text-slate-400 dark:text-slate-500">{item.label}</p>
+            <p className="mt-2 truncate text-sm font-bold tabular-nums text-slate-900 dark:text-white">{item.value}</p>
+            <p className="text-[11px] uppercase tracking-wide text-slate-400 dark:text-slate-500">{item.label}</p>
           </div>
         ))}
       </div>
@@ -534,7 +869,7 @@ function ReceptionDetailModal({ reception: r, onClose }: { reception: Reception;
           >
             <item.icon size={13} /> {item.label}
             {item.count != null && (
-              <span className={cn('rounded-full px-1.5 py-0.5 text-[9px]', tab === item.key ? 'bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300' : 'bg-slate-200 text-slate-500 dark:bg-slate-700 dark:text-slate-300')}>
+              <span className={cn('rounded-full px-1.5 py-0.5 text-[11px]', tab === item.key ? 'bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300' : 'bg-slate-200 text-slate-500 dark:bg-slate-700 dark:text-slate-300')}>
                 {item.count}
               </span>
             )}
@@ -545,7 +880,7 @@ function ReceptionDetailModal({ reception: r, onClose }: { reception: Reception;
       {tab === 'resumen' && (
         <div className="mt-4 space-y-3">
           <div className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900">
-            <p className="mb-3 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500">
+            <p className="mb-3 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500">
               <ClipboardList size={12} /> Datos de recepción
             </p>
             <dl className="grid grid-cols-1 gap-x-6 gap-y-2.5 text-sm sm:grid-cols-2">
@@ -570,7 +905,7 @@ function ReceptionDetailModal({ reception: r, onClose }: { reception: Reception;
 
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900">
-              <p className="mb-2 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500">
+              <p className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500">
                 <PackageCheck size={12} /> Accesorios entregados
               </p>
               {r.accessories.length === 0 ? (
@@ -584,7 +919,7 @@ function ReceptionDetailModal({ reception: r, onClose }: { reception: Reception;
               )}
             </div>
             <div className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900">
-              <p className="mb-2 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500">
+              <p className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500">
                 <AlertCircle size={12} /> Observaciones del cliente
               </p>
               <p className="text-sm italic text-slate-600 dark:text-slate-300">
@@ -613,7 +948,7 @@ function ReceptionDetailModal({ reception: r, onClose }: { reception: Reception;
                       <p className="text-sm font-bold text-slate-900 dark:text-white">{d.zoneLabel}</p>
                       <p className="text-xs text-slate-500 dark:text-slate-400">{d.damageType}</p>
                     </div>
-                    <span className={cn('rounded-full px-2 py-0.5 text-[10px] font-semibold', severities[d.severity || 'MODERADO'] || severities.MODERADO)}>
+                    <span className={cn('rounded-full px-2 py-0.5 text-[11px] font-semibold', severities[d.severity || 'MODERADO'] || severities.MODERADO)}>
                       {d.severity || 'MODERADO'}
                     </span>
                   </div>

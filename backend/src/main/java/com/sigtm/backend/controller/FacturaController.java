@@ -1,5 +1,6 @@
 package com.sigtm.backend.controller;
 
+import com.sigtm.backend.dto.EmitirNotaCreditoRequest;
 import com.sigtm.backend.dto.GenerarFacturaRequest;
 import com.sigtm.backend.model.TipoComprobante;
 import com.sigtm.backend.service.FacturaPdfService;
@@ -20,8 +21,9 @@ import java.util.Map;
  *
  * <p>Los comprobantes se generan a partir de una orden de trabajo ya finalizada y solo
  * existe uno por orden. El acceso se controla con los permisos del módulo
- * {@code FACTURAS} ({@code FACTURAS:VER}, {@code FACTURAS:CREAR} y
- * {@code FACTURAS:APROBAR} para el cobro).</p>
+ * {@code FACTURAS} ({@code FACTURAS:VER}, {@code FACTURAS:CREAR},
+ * {@code FACTURAS:APROBAR} para el cobro y {@code FACTURAS:ELIMINAR} para anular o
+ * emitir una nota de crédito).</p>
  */
 @RestController
 @RequestMapping("/api/facturas")
@@ -108,6 +110,40 @@ public class FacturaController {
     @PreAuthorize("hasAuthority('FACTURAS:ELIMINAR')")
     public ResponseEntity<Map<String, Object>> anularFactura(@PathVariable Long id) {
         return ResponseEntity.ok(facturaService.anularFactura(id));
+    }
+
+    /**
+     * Emite una nota de crédito para anular un comprobante pagado.
+     *
+     * <p>Exige {@code FACTURAS:ELIMINAR}. Solo se admite sobre un comprobante en
+     * estado {@code PAID}; el motivo es obligatorio y la nota conserva el importe
+     * total del comprobante. Al emitirla, el comprobante pasa a {@code CANCELLED}
+     * y tanto la nota como la anulación quedan auditadas.</p>
+     *
+     * @param id      identificador del comprobante pagado
+     * @param request motivo de la anulación
+     * @return la nota de crédito emitida (200)
+     */
+    @PostMapping("/{id}/nota-credito")
+    @PreAuthorize("hasAuthority('FACTURAS:ELIMINAR')")
+    public ResponseEntity<Map<String, Object>> emitirNotaCredito(
+            @PathVariable Long id,
+            @Valid @RequestBody EmitirNotaCreditoRequest request) {
+        return ResponseEntity.ok(facturaService.emitirNotaCredito(id, request.reason()));
+    }
+
+    /**
+     * Lista las notas de crédito emitidas para un comprobante.
+     *
+     * <p>Exige {@code FACTURAS:VER}. Un identificador inexistente se traduce en 404.</p>
+     *
+     * @param id identificador del comprobante
+     * @return las notas de crédito de la más reciente a la más antigua (200)
+     */
+    @GetMapping("/{id}/notas-credito")
+    @PreAuthorize("hasAuthority('FACTURAS:VER')")
+    public ResponseEntity<List<Map<String, Object>>> obtenerNotasCredito(@PathVariable Long id) {
+        return ResponseEntity.ok(facturaService.obtenerNotasCredito(id));
     }
 
     /**

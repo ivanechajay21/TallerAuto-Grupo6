@@ -3,7 +3,12 @@ import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { Mock } from 'vitest';
 import Billing from './Facturacion';
-import { getAllInvoices, generateInvoice } from '../servicios/facturacionServicio';
+import {
+  getAllInvoices,
+  generateInvoice,
+  getCreditNotes,
+  issueCreditNote,
+} from '../servicios/facturacionServicio';
 import { getAllWorkOrders } from '../servicios/ordenesTrabajoServicio';
 import { ToastProvider } from '../componentes/interfaz/Avisos';
 
@@ -12,6 +17,9 @@ vi.mock('../servicios/facturacionServicio', () => ({
   getInvoiceById: vi.fn(),
   generateInvoice: vi.fn(),
   payInvoice: vi.fn(),
+  cancelInvoice: vi.fn(),
+  issueCreditNote: vi.fn(),
+  getCreditNotes: vi.fn(),
 }));
 
 vi.mock('../servicios/ordenesTrabajoServicio', () => ({
@@ -76,6 +84,7 @@ describe('Billing (facturación)', () => {
     vi.clearAllMocks();
     (getAllInvoices as Mock).mockResolvedValue([]);
     (getAllWorkOrders as Mock).mockResolvedValue([]);
+    (getCreditNotes as Mock).mockResolvedValue([]);
   });
 
   it('muestra boleta y estado anulado sin tratarlos como factura pendiente', async () => {
@@ -132,5 +141,44 @@ describe('Billing (facturación)', () => {
 
     await user.click(screen.getByRole('radio', { name: /Boleta/i }));
     expect(screen.getByRole('button', { name: /^Emitir$/ })).toBeEnabled();
+  });
+
+  it('emite una nota de crédito sobre una factura pagada y muestra la nota', async () => {
+    const pagada = {
+      ...factura,
+      id: 3,
+      invoiceNumber: 'F001-00000003',
+      status: 'PAID' as const,
+      paymentMethod: 'CARD',
+    };
+    const nota = {
+      id: 9,
+      number: 'NC-F001-00000003',
+      invoiceId: 3,
+      invoiceNumber: 'F001-00000003',
+      reason: 'Devolución total',
+      amount: 118,
+      issuedAt: '2026-11-05T12:00:00',
+      status: 'EMITIDA',
+    };
+    (getAllInvoices as Mock).mockResolvedValue([pagada]);
+    (getCreditNotes as Mock).mockResolvedValueOnce([]).mockResolvedValue([nota]);
+    (issueCreditNote as Mock).mockResolvedValue(nota);
+    renderBilling();
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole('button', { name: /^Nota de crédito$/ }));
+    expect(await screen.findByRole('heading', { name: 'Emitir nota de crédito' })).toBeInTheDocument();
+
+    const revisar = screen.getByRole('button', { name: /Revisar y emitir/i });
+    expect(revisar).toBeDisabled();
+
+    await user.type(screen.getByLabelText(/Motivo/i), 'Devolución total');
+    await user.click(revisar);
+    await user.click(await screen.findByRole('button', { name: /^Emitir nota$/ }));
+
+    expect(issueCreditNote).toHaveBeenCalledWith(3, 'Devolución total');
+    expect(await screen.findByText('NC-F001-00000003')).toBeInTheDocument();
+    expect(screen.getByText('Devolución total')).toBeInTheDocument();
   });
 });

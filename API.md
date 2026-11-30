@@ -39,7 +39,15 @@ Frontend (React + Vite)  ──HTTP/JSON──►  API REST (Spring Boot)  ─�
 | POST | `/mfa/desactivar` | sesión | desactiva MFA |
 | POST | `/olvidar-contrasena` | público | `forgotPassword()` |
 | POST | `/restablecer-contrasena` | público | `resetPassword()` |
+| POST | `/registro` | público | `registrarCuenta()` — autoregistro como mecánico, almacenero o recepcionista; la cuenta nace inactiva |
+| POST | `/verificar-cuenta` | público | `verificarCuenta()` — activa la cuenta con el token del correo |
 | GET | `/perfil` | sesión válida; siempre devuelve el perfil del JWT | `getMe()` |
+
+> **Autoregistro.** `POST /registro` valida la política de contraseñas (12 caracteres,
+> mayúscula, minúscula, número y símbolo), crea la cuenta inactiva, envía un enlace de
+> verificación válido 24 horas y notifica a los usuarios con rol Administrador y Gerente.
+> Solo se admiten `ROLE_MECHANIC`, `ROLE_STOREKEEPER` y `ROLE_RECEPTIONIST`. La cuenta
+> no puede iniciar sesión hasta consumir `POST /verificar-cuenta`.
 
 ### Clientes `[/api/clientes]`
 | Método | Endpoint | Permiso | Función |

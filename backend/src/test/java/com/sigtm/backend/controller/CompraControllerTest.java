@@ -10,6 +10,7 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -17,11 +18,14 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.List;
 
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -29,6 +33,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc(addFilters = false)
 @Import(CompraControllerTest.MethodSecurityConfig.class)
 class CompraControllerTest {
+
+    private static final String ORDEN =
+            "{\"supplierId\":1,\"items\":[{\"productId\":1,\"quantity\":2,\"unitCost\":10}]}";
 
     @TestConfiguration
     @EnableMethodSecurity
@@ -111,5 +118,32 @@ class CompraControllerTest {
     void anular_sinPermiso_403() throws Exception {
         mockMvc.perform(patch("/api/compras/3/anular")).andExpect(status().isForbidden());
         verify(compraService, never()).anular(3L);
+    }
+
+    @Test
+    @DisplayName("PUT /api/compras/{id} con COMPRAS:EDITAR devuelve 200")
+    @WithMockUser(authorities = "COMPRAS:EDITAR")
+    void actualizar_ok() throws Exception {
+        when(compraService.actualizarOrden(eq(3L), any())).thenReturn(compra());
+
+        mockMvc.perform(put("/api/compras/3")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(ORDEN))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(3));
+
+        verify(compraService).actualizarOrden(eq(3L), any());
+    }
+
+    @Test
+    @DisplayName("PUT /api/compras/{id} sin COMPRAS:EDITAR devuelve 403")
+    @WithMockUser(authorities = {"COMPRAS:VER", "COMPRAS:CREAR"})
+    void actualizar_sinPermiso_403() throws Exception {
+        mockMvc.perform(put("/api/compras/3")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(ORDEN))
+                .andExpect(status().isForbidden());
+
+        verify(compraService, never()).actualizarOrden(eq(3L), any());
     }
 }

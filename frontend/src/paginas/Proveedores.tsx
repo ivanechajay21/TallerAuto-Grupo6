@@ -36,6 +36,7 @@ import {
   createSupplier,
   deactivateContract,
   deactivateSupplier,
+  reactivateSupplier,
   getContracts,
   getSuppliers,
   reactivateContract,
@@ -79,6 +80,7 @@ export default function Suppliers() {
   const canEdit = hasPermission('PROVEEDORES:EDITAR');
   const canDelete = hasPermission('PROVEEDORES:ELIMINAR');
   const canContract = hasPermission('COMPRAS:APROBAR');
+  const canViewContracts = hasPermission('COMPRAS:VER');
 
   const [tab, setTab] = useState<Tab>('suppliers');
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
@@ -110,6 +112,7 @@ export default function Suppliers() {
   };
 
   const loadContracts = async (supplierId: number) => {
+    if (!canViewContracts) return;
     try {
       setContracts(await getContracts(supplierId));
     } catch {
@@ -123,9 +126,9 @@ export default function Suppliers() {
   }, []);
 
   useEffect(() => {
-    if (selectedSupplier) loadContracts(selectedSupplier);
+    if (selectedSupplier && canViewContracts) loadContracts(selectedSupplier);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedSupplier]);
+  }, [selectedSupplier, canViewContracts]);
 
   const filteredSuppliers = useMemo(() => {
     const query = search.toLowerCase().trim();
@@ -161,7 +164,7 @@ export default function Suppliers() {
       render: (supplier) => (
         <div>
           <p className="font-semibold text-slate-800 dark:text-slate-100">{supplier.businessName}</p>
-          <p className="text-xs text-slate-500 dark:text-slate-400">{supplier.taxId}</p>
+          <p className="text-xs tabular-nums text-slate-500 dark:text-slate-400">{supplier.taxId}</p>
         </div>
       ),
     },
@@ -185,7 +188,7 @@ export default function Suppliers() {
       key: 'active',
       header: 'Estado',
       render: (supplier) => (
-        <span className={cn('rounded-full px-2 py-1 text-[10px] font-bold',
+        <span className={cn('rounded-full px-2 py-1 text-[11px] font-bold',
           supplier.active ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300'
             : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400')}>
           {supplier.active ? 'ACTIVO' : 'INACTIVO'}
@@ -198,7 +201,7 @@ export default function Suppliers() {
       className: 'text-right',
       render: (supplier) => (
         <div className="flex justify-end gap-1">
-          {canContract && (
+          {canViewContracts && (
             <button
               onClick={() => {
                 setSelectedSupplier(supplier.id);
@@ -250,6 +253,24 @@ export default function Suppliers() {
               <Power size={15} />
             </button>
           )}
+          {canEdit && !supplier.active && (
+            <button
+              onClick={async () => {
+                try {
+                  await reactivateSupplier(supplier.id);
+                  toast.success('Proveedor reactivado');
+                  loadSuppliers();
+                } catch (err: any) {
+                  toast.error('No se pudo reactivar',
+                    err?.response?.data?.message || 'Inténtalo de nuevo.');
+                }
+              }}
+              className="rounded-lg p-2 text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-500/10"
+              title="Reactivar proveedor"
+            >
+              <RotateCcw size={15} />
+            </button>
+          )}
         </div>
       ),
     },
@@ -274,7 +295,7 @@ export default function Suppliers() {
       key: 'conditions',
       header: 'Condiciones',
       render: (contract) => (
-        <span className="text-xs text-slate-600 dark:text-slate-300">
+        <span className="text-xs tabular-nums text-slate-600 dark:text-slate-300">
           {contract.discountPercentage}% dto. · {contract.paymentDays} días · mín. {money(contract.minimumPurchase)}
         </span>
       ),
@@ -283,7 +304,7 @@ export default function Suppliers() {
       key: 'active',
       header: 'Estado',
       render: (contract) => (
-        <span className={cn('rounded-full px-2 py-1 text-[10px] font-bold',
+        <span className={cn('rounded-full px-2 py-1 text-[11px] font-bold',
           contract.active ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300'
             : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400')}>
           {contract.active ? 'ACTIVO' : 'INACTIVO'}
@@ -414,7 +435,7 @@ export default function Suppliers() {
           <Plus size={17} /> Nuevo proveedor
         </button>
       )}
-      {tab === 'contracts' && canContract && selectedSupplier && (
+      {tab === 'contracts' && canViewContracts && canContract && selectedSupplier && (
         <button
           onClick={() => {
             setEditingContract(null);
@@ -439,10 +460,10 @@ export default function Suppliers() {
         actions={headerActions}
         meta={(
           <>
-            <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-semibold text-slate-500 dark:bg-slate-800 dark:text-slate-300">
+            <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-500 dark:bg-slate-800 dark:text-slate-300">
               {suppliers.length} proveedor(es)
             </span>
-            <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-semibold text-slate-500 dark:bg-slate-800 dark:text-slate-300">
+            <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-500 dark:bg-slate-800 dark:text-slate-300">
               {supplierStats.active} activo(s)
             </span>
           </>
@@ -466,7 +487,9 @@ export default function Suppliers() {
       <PestanasModulo
         items={[
           { value: 'suppliers', label: 'Proveedores', icon: Building2, count: suppliers.length },
-          { value: 'contracts', label: 'Contratos', icon: FileSignature, count: contracts.length },
+          ...(canViewContracts
+            ? [{ value: 'contracts', label: 'Contratos', icon: FileSignature, count: contracts.length }]
+            : []),
         ]}
         value={tab}
         onChange={(value) => setTab(value as Tab)}
@@ -535,6 +558,20 @@ export default function Suppliers() {
             cardTitle={(supplier) => <span className="font-semibold">{supplier.businessName}</span>}
           />
         </div>
+      ) : !canViewContracts ? (
+        <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-amber-200 bg-amber-50/60 px-6 py-12 text-center dark:border-amber-500/30 dark:bg-amber-500/10">
+          <div className="flex h-10 w-10 items-center justify-center rounded-full bg-white text-amber-600 shadow-sm dark:bg-slate-900 dark:text-amber-300">
+            <Info size={18} />
+          </div>
+          <div>
+            <p className="text-sm font-semibold text-amber-900 dark:text-amber-100">
+              No tienes permiso para ver los contratos
+            </p>
+            <p className="mt-1 text-xs text-amber-800/80 dark:text-amber-100/80">
+              Solicita el permiso <span className="font-mono font-semibold">COMPRAS:VER</span> a un administrador para consultar las condiciones comerciales.
+            </p>
+          </div>
+        </div>
       ) : (
         <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-900">
           <div className="flex flex-col gap-3 border-b border-slate-200 bg-slate-50/50 p-4 dark:border-slate-700 dark:bg-slate-800/20 sm:flex-row sm:items-center">
@@ -549,7 +586,7 @@ export default function Suppliers() {
               ))}
             </select>
             <div className="flex items-center gap-2 sm:ml-auto">
-              <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
+              <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
                 {supplierStats.activeContracts} contrato(s) activo(s)
               </span>
               <button

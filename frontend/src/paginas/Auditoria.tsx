@@ -40,7 +40,7 @@ const ACTION_ICON_BG: Record<string, string> = {
   UPDATE: 'bg-blue-50 text-blue-600 dark:bg-blue-500/15 dark:text-blue-400',
   DELETE: 'bg-red-50 text-red-600 dark:bg-red-500/15 dark:text-red-400',
   STATUS: 'bg-amber-50 text-amber-600 dark:bg-amber-500/15 dark:text-amber-400',
-  PAYMENT: 'bg-violet-50 text-violet-600 dark:bg-violet-500/15 dark:text-violet-400',
+  PAYMENT: 'bg-blue-50 text-blue-600 dark:bg-blue-500/15 dark:text-blue-400',
   PERMISSIONS: 'bg-fuchsia-50 text-fuchsia-600 dark:bg-fuchsia-500/15 dark:text-fuchsia-400',
   LOGIN: 'bg-teal-50 text-teal-600 dark:bg-teal-500/15 dark:text-teal-400',
   LOGOUT: 'bg-cyan-50 text-cyan-600 dark:bg-cyan-500/15 dark:text-cyan-400',
@@ -206,7 +206,7 @@ export default function Audit() {
       key: 'timestamp',
       header: 'Fecha / Hora',
       render: (log) => (
-        <div className="flex items-center gap-2 text-sm text-slate-500 dark:text-slate-400">
+        <div className="flex items-center gap-2 text-sm tabular-nums text-slate-500 dark:text-slate-400">
           <Clock size={14} className="text-slate-400 dark:text-slate-500" />
           {formatTimestamp(log.timestamp)}
         </div>
@@ -216,7 +216,7 @@ export default function Audit() {
       key: 'action',
       header: 'Acción',
       render: (log) => (
-        <span className={cn('rounded-md border px-2.5 py-1 text-[10px] font-bold', ACTION_STYLES[log.action] || 'border-slate-200 bg-slate-100 text-slate-700')}>
+        <span className={cn('rounded-md border px-2.5 py-1 text-[11px] font-bold', ACTION_STYLES[log.action] || 'border-slate-200 bg-slate-100 text-slate-700')}>
           {log.actionLabel || log.action}
         </span>
       ),
@@ -227,7 +227,7 @@ export default function Audit() {
       render: (log) => (
         <div className="flex items-center gap-2 text-sm font-medium text-slate-900 dark:text-white">
           <Activity size={16} className="text-blue-500" />
-          {entityLabel(log.entity)} <span className="font-normal text-slate-400 dark:text-slate-500">(#{log.entityId ?? '—'})</span>
+          {entityLabel(log.entity)} <span className="font-normal tabular-nums text-slate-400 dark:text-slate-500">(#{log.entityId ?? '—'})</span>
         </div>
       ),
     },
@@ -282,7 +282,7 @@ export default function Audit() {
           </button>
         )}
         meta={(
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-[10px] font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-600/20 dark:bg-emerald-500/15 dark:text-emerald-300">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-600/20 dark:bg-emerald-500/15 dark:text-emerald-300">
             <ShieldCheck size={13} /> Trazabilidad activa
           </span>
         )}
@@ -391,7 +391,7 @@ export default function Audit() {
                 {label}
               </button>
             ))}
-            <span className="ml-auto flex items-center gap-2 text-sm font-medium text-slate-500 dark:text-slate-400">
+            <span className="ml-auto flex items-center gap-2 text-sm font-medium tabular-nums text-slate-500 dark:text-slate-400">
               {loading && (
                 <span className="h-3 w-3 animate-spin rounded-full border-2 border-slate-300 border-t-blue-600 dark:border-slate-600" />
               )}

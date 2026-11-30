@@ -49,6 +49,15 @@ public interface UsuarioRepository extends JpaRepository<Usuario, Long>, JpaSpec
     Boolean existsByUsername(String username);
 
     /**
+     * Comprueba si ya existe un usuario con el nombre indicado sin distinguir
+     * mayúsculas ni minúsculas.
+     *
+     * @param username nombre de usuario a verificar
+     * @return {@code true} si el nombre ya está en uso
+     */
+    Boolean existsByUsernameIgnoreCase(String username);
+
+    /**
      * Comprueba si ya existe un usuario con el correo electrónico indicado.
      *
      * @param email correo electrónico a verificar.

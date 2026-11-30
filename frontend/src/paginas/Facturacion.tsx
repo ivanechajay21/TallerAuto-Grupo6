@@ -7,6 +7,7 @@ import {
   CircleDollarSign,
   CreditCard,
   Download,
+  FileMinus,
   FileText,
   Loader2,
   Plus,
@@ -18,8 +19,15 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
-import { cancelInvoice, getAllInvoices, generateInvoice, payInvoice } from '../servicios/facturacionServicio';
-import type { DocumentType, Invoice, InvoiceItem } from '../servicios/facturacionServicio';
+import {
+  cancelInvoice,
+  getAllInvoices,
+  generateInvoice,
+  getCreditNotes,
+  issueCreditNote,
+  payInvoice,
+} from '../servicios/facturacionServicio';
+import type { CreditNote, DocumentType, Invoice, InvoiceItem } from '../servicios/facturacionServicio';
 import { getAllWorkOrders } from '../servicios/ordenesTrabajoServicio';
 import type { WorkOrder } from '../servicios/ordenesTrabajoServicio';
 import {
@@ -77,9 +85,9 @@ function typeTone(invoice: Invoice) {
         badge: 'border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-500/30 dark:bg-blue-500/10 dark:text-blue-300',
       }
     : {
-        icon: 'bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300',
-        bar: 'bg-indigo-600',
-        badge: 'border-indigo-200 bg-indigo-50 text-indigo-700 dark:border-indigo-500/30 dark:bg-indigo-500/10 dark:text-indigo-300',
+        icon: 'bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300',
+        bar: 'bg-blue-600',
+        badge: 'border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-500/30 dark:bg-blue-500/10 dark:text-blue-300',
       };
 }
 
@@ -105,6 +113,13 @@ export default function Billing() {
   const [downloadingPdf, setDownloadingPdf] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState('CASH');
   const detailRef = useRef<HTMLElement | null>(null);
+
+  const [creditNotes, setCreditNotes] = useState<CreditNote[]>([]);
+  const [loadingCreditNotes, setLoadingCreditNotes] = useState(false);
+  const [creditOpen, setCreditOpen] = useState(false);
+  const [creditReason, setCreditReason] = useState('');
+  const [confirmCredit, setConfirmCredit] = useState(false);
+  const [issuingCredit, setIssuingCredit] = useState(false);
 
   const [generatingOpen, setGeneratingOpen] = useState(false);
   const [orders, setOrders] = useState<WorkOrder[]>([]);
@@ -141,6 +156,27 @@ export default function Billing() {
     fetchInvoices();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const loadCreditNotes = async (invoiceId: number) => {
+    setLoadingCreditNotes(true);
+    try {
+      const notes = await getCreditNotes(invoiceId);
+      setCreditNotes(notes);
+    } catch {
+      setCreditNotes([]);
+    } finally {
+      setLoadingCreditNotes(false);
+    }
+  };
+
+  useEffect(() => {
+    if (selectedId == null) {
+      setCreditNotes([]);
+      return;
+    }
+    void loadCreditNotes(selectedId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedId]);
 
   const stats = useMemo(() => {
     const pending = invoices.filter((invoice) => invoice.status === 'PENDING').length;
@@ -265,6 +301,44 @@ export default function Billing() {
     }
   };
 
+  const openCreditNote = () => {
+    setCreditReason('');
+    setCreditOpen(true);
+  };
+
+  const closeCreditNote = () => {
+    if (!issuingCredit) setCreditOpen(false);
+  };
+
+  const requestCreditNote = () => {
+    if (!creditReason.trim()) {
+      toast.error('Motivo obligatorio', 'Describe el motivo de la nota de crédito.');
+      return;
+    }
+    setConfirmCredit(true);
+  };
+
+  const handleIssueCreditNote = async () => {
+    if (!selected) return;
+    const reason = creditReason.trim();
+    if (!reason) return;
+    setIssuingCredit(true);
+    try {
+      const note = await issueCreditNote(selected.id, reason);
+      setConfirmCredit(false);
+      setCreditOpen(false);
+      setCreditReason('');
+      await fetchInvoices();
+      await loadCreditNotes(selected.id);
+      toast.success('Nota de crédito emitida', `${note.number} anuló ${note.invoiceNumber || selected.invoiceNumber}.`);
+    } catch (err: any) {
+      setConfirmCredit(false);
+      toast.error('Error', err?.response?.data?.message || 'No se pudo emitir la nota de crédito.');
+    } finally {
+      setIssuingCredit(false);
+    }
+  };
+
   const exportPdf = async (autoPrint = false) => {
     if (!selected) return;
     if (autoPrint) setPrinting(true);
@@ -305,11 +379,11 @@ export default function Billing() {
         ) : undefined}
         meta={(
           <>
-            <span className="rounded-full bg-blue-50 px-2.5 py-1 text-[10px] font-bold text-blue-700 dark:bg-blue-500/15 dark:text-blue-300">
+            <span className="rounded-full bg-blue-50 px-2.5 py-1 text-[11px] font-bold text-blue-700 dark:bg-blue-500/15 dark:text-blue-300">
               {stats.total} {stats.total === 1 ? 'comprobante' : 'comprobantes'}
             </span>
             {stats.pending > 0 && (
-              <span className="rounded-full bg-amber-50 px-2.5 py-1 text-[10px] font-bold text-amber-700 dark:bg-amber-500/15 dark:text-amber-300">
+              <span className="rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-700 dark:bg-amber-500/15 dark:text-amber-300">
                 {stats.pending} por cobrar
               </span>
             )}
@@ -417,7 +491,7 @@ export default function Billing() {
                           <span className="truncate font-mono text-xs font-bold text-slate-900 dark:text-white">
                             {invoice.invoiceNumber}
                           </span>
-                          <span className={cn('shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-bold', statusClasses(invoice.status))}>
+                          <span className={cn('shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-bold', statusClasses(invoice.status))}>
                             {invoiceStatusLabel(invoice.status)}
                           </span>
                         </div>
@@ -426,21 +500,23 @@ export default function Billing() {
                         </p>
                         <div className="mt-2 flex items-center justify-between gap-2">
                           <span className="text-[11px] text-slate-400">{invoiceDate(invoice.issueDate)}</span>
-                          <span className="text-sm font-bold text-slate-800 dark:text-slate-100">
+                          <span className="text-sm font-bold tabular-nums text-slate-800 dark:text-slate-100">
                             {invoiceMoney(invoice.totalAmount)}
                           </span>
                         </div>
                       </div>
                     </div>
-                    <span className="mt-2 flex items-center justify-end gap-1 text-[10px] font-semibold text-blue-600 opacity-0 transition group-hover:opacity-100 dark:text-blue-400 xl:hidden">
+                    <span className="mt-2 flex items-center justify-end gap-1 text-[11px] font-semibold text-blue-600 opacity-0 transition group-hover:opacity-100 dark:text-blue-400 xl:hidden">
                       Ver comprobante <ArrowUpRight size={11} />
                     </span>
                   </button>
                 );
               })}
               {filtered.length === 0 && (
-                <div className="rounded-xl border border-dashed border-slate-200 px-4 py-10 text-center dark:border-slate-700">
-                  <Receipt className="mx-auto h-8 w-8 text-slate-300 dark:text-slate-600" />
+                <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 px-4 py-10 text-center dark:border-slate-700 dark:bg-slate-800/20">
+                  <span className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-white text-slate-400 shadow-sm dark:bg-slate-900 dark:text-slate-500">
+                    <Receipt size={20} />
+                  </span>
                   <p className="mt-3 text-sm font-semibold text-slate-600 dark:text-slate-300">Sin comprobantes</p>
                   <p className="mt-1 text-xs text-slate-400">Prueba con otro filtro o emite uno nuevo.</p>
                 </div>
@@ -529,12 +605,12 @@ export default function Billing() {
                       </div>
                     </div>
                     <div className="sm:text-right">
-                      <span className={cn('inline-flex rounded-full border px-2.5 py-1 text-[10px] font-black uppercase tracking-[0.12em]', typeTone(selected).badge)}>
+                      <span className={cn('inline-flex rounded-full border px-2.5 py-1 text-[11px] font-black uppercase tracking-[0.12em]', typeTone(selected).badge)}>
                         {invoiceKind(selected)}
                       </span>
                       <p className="mt-2 font-mono text-sm font-bold text-slate-800 dark:text-slate-100">{selected.invoiceNumber}</p>
                       <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">Emitido el {invoiceDate(selected.issueDate)}</p>
-                      <span className={cn('mt-2 inline-flex rounded-full border px-2.5 py-1 text-[10px] font-bold', statusClasses(selected.status))}>
+                      <span className={cn('mt-2 inline-flex rounded-full border px-2.5 py-1 text-[11px] font-bold', statusClasses(selected.status))}>
                         {invoiceStatusLabel(selected.status)}
                       </span>
                     </div>
@@ -542,7 +618,7 @@ export default function Billing() {
 
                   <div className="mt-6 grid gap-3 sm:grid-cols-2">
                     <div className="rounded-xl border border-slate-100 bg-slate-50/80 p-4 dark:border-slate-800 dark:bg-slate-800/50">
-                      <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500">
+                      <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.08em] text-slate-400 dark:text-slate-500">
                         <UserRound size={13} /> Cliente
                       </div>
                       <p className="mt-2 text-sm font-bold text-slate-800 dark:text-slate-100">{selected.customer || '—'}</p>
@@ -552,7 +628,7 @@ export default function Billing() {
                       {selected.customerPhone && <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Teléfono: {selected.customerPhone}</p>}
                     </div>
                     <div className="rounded-xl border border-slate-100 bg-slate-50/80 p-4 dark:border-slate-800 dark:bg-slate-800/50">
-                      <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500">
+                      <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.08em] text-slate-400 dark:text-slate-500">
                         <CalendarDays size={13} /> Referencia
                       </div>
                       <div className="mt-2 space-y-1 text-xs text-slate-600 dark:text-slate-300">
@@ -567,12 +643,12 @@ export default function Billing() {
 
                   <div className="mt-6 overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700">
                     <table className="min-w-[560px] w-full text-left">
-                      <thead className={cn('text-[10px] font-bold uppercase tracking-[0.12em] text-white', typeTone(selected).bar)}>
+                      <thead className={cn('text-[11px] font-bold uppercase tracking-[0.08em] text-white', typeTone(selected).bar)}>
                         <tr>
-                          <th className="px-4 py-3">Descripción</th>
-                          <th className="w-16 px-2 py-3 text-center">Cant.</th>
-                          <th className="w-28 px-3 py-3 text-right">P. Unit.</th>
-                          <th className="w-28 px-4 py-3 text-right">Importe</th>
+                          <th scope="col" className="px-4 py-3">Descripción</th>
+                          <th scope="col" className="w-20 px-4 py-3 text-right">Cant.</th>
+                          <th scope="col" className="w-28 px-4 py-3 text-right">P. Unit.</th>
+                          <th scope="col" className="w-28 px-4 py-3 text-right">Importe</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -581,8 +657,8 @@ export default function Billing() {
                             <td className="px-4 py-3">
                               <p className="font-semibold text-slate-800 dark:text-slate-100">{item.description}</p>
                             </td>
-                            <td className="px-2 py-3 text-center tabular-nums">{item.quantity}</td>
-                            <td className="px-3 py-3 text-right tabular-nums">{invoiceMoney(item.unitPrice)}</td>
+                            <td className="px-4 py-3 text-right tabular-nums">{item.quantity}</td>
+                            <td className="px-4 py-3 text-right tabular-nums">{invoiceMoney(item.unitPrice)}</td>
                             <td className="px-4 py-3 text-right font-semibold tabular-nums text-slate-800 dark:text-slate-100">{invoiceMoney(item.lineTotal)}</td>
                           </tr>
                         ))}
@@ -604,25 +680,64 @@ export default function Billing() {
                     <div className="w-full rounded-xl border border-slate-200 bg-slate-50/80 p-4 dark:border-slate-700 dark:bg-slate-800/60 sm:w-72">
                       <div className="flex justify-between text-xs text-slate-500 dark:text-slate-400">
                         <span>Subtotal</span>
-                        <span>{invoiceMoney(selected.subtotal)}</span>
+                        <span className="tabular-nums">{invoiceMoney(selected.subtotal)}</span>
                       </div>
                       <div className="mt-2 flex justify-between text-xs text-slate-500 dark:text-slate-400">
                         <span>IGV (18%)</span>
-                        <span>{invoiceMoney(selected.taxAmount)}</span>
+                        <span className="tabular-nums">{invoiceMoney(selected.taxAmount)}</span>
                       </div>
                       <div className="mt-3 flex items-end justify-between border-t border-slate-200 pt-3 dark:border-slate-700">
                         <span className="text-sm font-bold text-slate-800 dark:text-slate-100">Total</span>
-                        <span className="text-xl font-black text-slate-900 dark:text-white">{invoiceMoney(selected.totalAmount)}</span>
+                        <span className="text-xl font-black tabular-nums text-slate-900 dark:text-white">{invoiceMoney(selected.totalAmount)}</span>
                       </div>
                     </div>
                   </div>
 
-                  <div className="mt-6 flex flex-col gap-1 border-t border-slate-100 pt-4 text-[10px] text-slate-400 dark:border-slate-800 dark:text-slate-500 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="mt-6 flex flex-col gap-1 border-t border-slate-100 pt-4 text-[11px] text-slate-400 dark:border-slate-800 dark:text-slate-500 sm:flex-row sm:items-center sm:justify-between">
                     <span>Representación impresa de la {selected.documentType === 'BOLETA' ? 'boleta' : 'factura'} electrónica.</span>
                     <span>Gracias por confiar en {issuer.name}.</span>
                   </div>
                 </div>
               </article>
+
+              {(loadingCreditNotes || creditNotes.length > 0) && (
+                <section className="rounded-2xl border border-blue-200 bg-blue-50/60 p-4 dark:border-blue-500/30 dark:bg-blue-500/10">
+                  <div className="flex items-center gap-3">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-100 text-blue-700 dark:bg-blue-500/20 dark:text-blue-300">
+                      <FileMinus size={18} />
+                    </div>
+                    <div>
+                      <h2 className="text-sm font-bold text-blue-900 dark:text-blue-200">Notas de crédito</h2>
+                      <p className="text-xs text-blue-700 dark:text-blue-300">
+                        Documentos que anularon este comprobante.
+                      </p>
+                    </div>
+                  </div>
+                  {loadingCreditNotes ? (
+                    <div className="mt-3 flex items-center gap-2 text-xs text-blue-700 dark:text-blue-300">
+                      <Loader2 size={14} className="animate-spin" /> Cargando notas de crédito...
+                    </div>
+                  ) : (
+                    <ul className="mt-3 space-y-2">
+                      {creditNotes.map((note) => (
+                        <li
+                          key={note.id}
+                          className="rounded-xl border border-blue-100 bg-white px-3.5 py-3 dark:border-blue-500/20 dark:bg-slate-900"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-mono text-xs font-bold text-slate-900 dark:text-white">{note.number}</span>
+                            <span className="text-sm font-bold tabular-nums text-blue-700 dark:text-blue-300">{invoiceMoney(note.amount)}</span>
+                          </div>
+                          <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                            Emitida el {invoiceDate(note.issuedAt)} · {note.status === 'EMITIDA' ? 'EMITIDA' : note.status}
+                          </p>
+                          <p className="mt-1.5 text-xs text-slate-600 dark:text-slate-300">{note.reason}</p>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+              )}
 
               {selected.status === 'PENDING' && canApprove && (
                 <div className="flex flex-col gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4 sm:flex-row sm:items-center sm:justify-between dark:border-emerald-500/30 dark:bg-emerald-500/10">
@@ -670,6 +785,16 @@ export default function Billing() {
                 </button>
               )}
 
+              {selected.status === 'PAID' && canCancel && (
+                <button
+                  onClick={openCreditNote}
+                  className="inline-flex items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2.5 text-xs font-bold text-blue-700 transition hover:bg-blue-100 dark:border-blue-500/30 dark:bg-blue-500/10 dark:text-blue-300"
+                >
+                  <FileMinus size={15} />
+                  Nota de crédito
+                </button>
+              )}
+
               {selected.status === 'CANCELLED' && (
                 <div className="flex items-center gap-3 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300">
                   <X size={16} />
@@ -714,8 +839,10 @@ export default function Billing() {
               Cargando órdenes...
             </div>
           ) : orders.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-slate-200 px-4 py-10 text-center dark:border-slate-700">
-              <Receipt className="mx-auto h-9 w-9 text-slate-300 dark:text-slate-600" />
+            <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 px-4 py-10 text-center dark:border-slate-700 dark:bg-slate-800/20">
+              <span className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-white text-slate-400 shadow-sm dark:bg-slate-900 dark:text-slate-500">
+                <Receipt size={20} />
+              </span>
               <p className="mt-3 text-sm font-semibold text-slate-600 dark:text-slate-300">
                 No hay órdenes finalizadas pendientes
               </p>
@@ -740,7 +867,7 @@ export default function Billing() {
 
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-800/60">
-                  <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500">Cliente</p>
+                  <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-slate-400 dark:text-slate-500">Cliente</p>
                   <p className="mt-1.5 text-sm font-bold text-slate-800 dark:text-slate-100">
                     {selectedOrder?.customer?.firstName} {selectedOrder?.customer?.lastName}
                   </p>
@@ -749,7 +876,7 @@ export default function Billing() {
                   </p>
                 </div>
                 <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-800/60">
-                  <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500">Vehículo</p>
+                  <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-slate-400 dark:text-slate-500">Vehículo</p>
                   <p className="mt-1.5 text-sm font-bold text-slate-800 dark:text-slate-100">
                     {selectedOrder?.vehicle?.plate || '—'}
                   </p>
@@ -805,6 +932,60 @@ export default function Billing() {
         </Modal>
       )}
 
+      {creditOpen && selected && (
+        <Modal
+          title="Emitir nota de crédito"
+          description={`Anula el comprobante ${selected.invoiceNumber} por su importe total.`}
+          icon={FileMinus}
+          size="md"
+          onClose={closeCreditNote}
+          footer={
+            <>
+              <button
+                onClick={closeCreditNote}
+                disabled={issuingCredit}
+                className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                Cancelar
+              </button>
+              <button
+                onClick={requestCreditNote}
+                disabled={issuingCredit || !creditReason.trim()}
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-bold text-white transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {issuingCredit ? <Loader2 size={16} className="animate-spin" /> : <FileMinus size={16} />}
+                {issuingCredit ? 'Emitiendo...' : 'Revisar y emitir'}
+              </button>
+            </>
+          }
+        >
+          <div className="space-y-4">
+            <div
+              role="alert"
+              className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300"
+            >
+              La nota de crédito anulará el comprobante pagado {selected.invoiceNumber} por{' '}
+              <strong>{invoiceMoney(selected.totalAmount)}</strong> y no se podrá deshacer.
+            </div>
+
+            <CampoFormulario label="Motivo" required>
+              <textarea
+                id="credit-note-reason"
+                value={creditReason}
+                onChange={(event) => setCreditReason(event.target.value)}
+                maxLength={500}
+                rows={4}
+                className={estiloCampo}
+                placeholder="Describe el motivo de la anulación, por ejemplo: devolución total al cliente."
+              />
+            </CampoFormulario>
+            <p className="-mt-2 text-right text-[11px] text-slate-400 dark:text-slate-500">
+              {creditReason.length}/500
+            </p>
+          </div>
+        </Modal>
+      )}
+
       <ConfirmDialog
         open={confirmCancel}
         title="Anular comprobante"
@@ -814,6 +995,20 @@ export default function Billing() {
         busyLabel="Anulando..."
         onCancel={() => setConfirmCancel(false)}
         onConfirm={handleCancelInvoice}
+      />
+
+      <ConfirmDialog
+        open={confirmCredit}
+        title="Emitir nota de crédito"
+        message={`¿Confirmas anular ${selected?.invoiceNumber || 'este comprobante'} con una nota de crédito por ${invoiceMoney(selected?.totalAmount)}? Esta acción no se puede deshacer.`}
+        confirmLabel="Emitir nota"
+        busy={issuingCredit}
+        busyLabel="Emitiendo..."
+        danger={false}
+        onCancel={() => {
+          if (!issuingCredit) setConfirmCredit(false);
+        }}
+        onConfirm={handleIssueCreditNote}
       />
     </div>
   );

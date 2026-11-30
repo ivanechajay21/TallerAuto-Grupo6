@@ -1,5 +1,6 @@
 package com.sigtm.backend.controller;
 
+import com.sigtm.backend.exception.ResourceNotFoundException;
 import com.sigtm.backend.service.UsuarioService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -20,6 +21,7 @@ import java.util.Map;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -81,5 +83,54 @@ class UsuarioControllerTest {
                 .andExpect(status().isForbidden());
 
         verify(usuarioService, never()).buscarPaginado(0, 10, null, "TODOS", "TODOS");
+    }
+
+    @Test
+    @DisplayName("DELETE /api/usuarios/{id} da de baja lógica y devuelve el usuario")
+    @WithMockUser(authorities = "USUARIOS:CAMBIAR_ESTADO")
+    void eliminarLogico_ok() throws Exception {
+        when(usuarioService.eliminarLogico(5L, null))
+                .thenReturn(Map.of("id", 5, "username", "mecanico", "active", false));
+
+        mockMvc.perform(delete("/api/usuarios/5"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(5))
+                .andExpect(jsonPath("$.username").value("mecanico"))
+                .andExpect(jsonPath("$.active").value(false));
+
+        verify(usuarioService).eliminarLogico(5L, null);
+    }
+
+    @Test
+    @DisplayName("DELETE /api/usuarios/{id} sin USUARIOS:CAMBIAR_ESTADO devuelve 403")
+    @WithMockUser(authorities = "USUARIOS:VER")
+    void eliminarLogico_sinPermiso_403() throws Exception {
+        mockMvc.perform(delete("/api/usuarios/5"))
+                .andExpect(status().isForbidden());
+
+        verify(usuarioService, never()).eliminarLogico(5L, null);
+    }
+
+    @Test
+    @DisplayName("DELETE /api/usuarios/{id} que infringe una regla devuelve 400")
+    @WithMockUser(authorities = "USUARIOS:CAMBIAR_ESTADO")
+    void eliminarLogico_reglaInfringida_400() throws Exception {
+        when(usuarioService.eliminarLogico(5L, null))
+                .thenThrow(new IllegalArgumentException("No puedes eliminar tu propia cuenta"));
+
+        mockMvc.perform(delete("/api/usuarios/5"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("No puedes eliminar tu propia cuenta"));
+    }
+
+    @Test
+    @DisplayName("DELETE /api/usuarios/{id} inexistente devuelve 404")
+    @WithMockUser(authorities = "USUARIOS:CAMBIAR_ESTADO")
+    void eliminarLogico_noEncontrado_404() throws Exception {
+        when(usuarioService.eliminarLogico(99L, null))
+                .thenThrow(new ResourceNotFoundException("Usuario no encontrado"));
+
+        mockMvc.perform(delete("/api/usuarios/99"))
+                .andExpect(status().isNotFound());
     }
 }

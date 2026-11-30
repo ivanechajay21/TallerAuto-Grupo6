@@ -38,6 +38,21 @@ public class CompraController {
     public ResponseEntity<OrdenCompra> crear(@Valid @RequestBody CrearOrdenCompraRequest request) {
         return ResponseEntity.ok(compraService.crear(request));
     }
+
+    /**
+     * Actualiza una orden de compra pendiente de aprobación o una cotización vigente.
+     *
+     * @param id      identificador del documento
+     * @param request nuevos datos de proveedor, fechas, notas y líneas
+     * @return el documento actualizado con sus líneas y total recalculado
+     */
+    @PutMapping("/{id}")
+    @PreAuthorize("hasAuthority('COMPRAS:EDITAR')")
+    public ResponseEntity<OrdenCompra> actualizar(@PathVariable Long id,
+                                                  @Valid @RequestBody CrearOrdenCompraRequest request) {
+        return ResponseEntity.ok(compraService.actualizarOrden(id, request));
+    }
+
     @PostMapping("/{id}/devoluciones") @PreAuthorize("hasAuthority('COMPRAS:DEVOLVER')")
     public ResponseEntity<OrdenCompra> devolver(@PathVariable Long id, @Valid @RequestBody DevolverCompraRequest request) { return ResponseEntity.ok(compraService.devolver(id, request)); }
 

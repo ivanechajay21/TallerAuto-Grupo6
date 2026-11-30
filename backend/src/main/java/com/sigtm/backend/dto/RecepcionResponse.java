@@ -13,6 +13,9 @@ import java.util.Map;
  *
  * <p>El vehículo y los daños se representan como mapas dinámicos para permitir
  * exponer distintos campos según el contexto de la consulta.</p>
+ *
+ * <p>El campo {@code status} toma los valores {@code RECIBIDO}, {@code CON_ORDEN},
+ * {@code ENTREGADO} o {@code ANULADA}.</p>
  */
 public record RecepcionResponse(
         Long id,

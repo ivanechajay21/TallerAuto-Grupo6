@@ -16,12 +16,16 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -29,6 +33,9 @@ class ServicioCatalogoServiceTest {
 
     @Mock
     private ServicioCatalogoRepository repository;
+
+    @Mock
+    private AuditoriaService auditoria;
 
     @InjectMocks
     private ServicioCatalogoService service;
@@ -260,5 +267,32 @@ class ServicioCatalogoServiceTest {
         assertThrows(IllegalArgumentException.class,
                 () -> service.crearServicio(null));
         verify(repository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("eliminarServicio desactiva el servicio y lo audita")
+    void eliminarServicio_desactiva() {
+        ServicioCatalogo existente = servicio();
+        when(repository.findById(1L)).thenReturn(Optional.of(existente));
+
+        service.eliminarServicio(1L);
+
+        assertFalse(existente.getActive());
+        verify(repository).save(existente);
+        verify(auditoria).registrar(eq("DELETE"), eq("SERVICIO"), eq(1L),
+                contains("Mantenimiento preventivo"));
+    }
+
+    @Test
+    @DisplayName("eliminarServicio no vuelve a auditar un servicio ya inactivo")
+    void eliminarServicio_idempotente() {
+        ServicioCatalogo existente = servicio();
+        existente.setActive(false);
+        when(repository.findById(1L)).thenReturn(Optional.of(existente));
+
+        service.eliminarServicio(1L);
+
+        verify(repository, never()).save(any());
+        verifyNoInteractions(auditoria);
     }
 }

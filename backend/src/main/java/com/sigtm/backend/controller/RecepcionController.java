@@ -1,7 +1,9 @@
 package com.sigtm.backend.controller;
 
+import com.sigtm.backend.dto.ActualizarRecepcionRequest;
 import com.sigtm.backend.dto.CrearRecepcionRequest;
 import com.sigtm.backend.dto.RecepcionResponse;
+import jakarta.validation.Valid;
 import com.sigtm.backend.model.Usuario;
 import com.sigtm.backend.model.OrdenTrabajo;
 import com.sigtm.backend.repository.UsuarioRepository;
@@ -24,9 +26,14 @@ import java.util.Map;
  * Endpoints de recepción de vehículos.
  *
  * <p>El acceso se controla con los permisos del módulo {@code RECEPCION}
- * ({@code RECEPCION:VER} y {@code RECEPCION:CREAR}). El mecánico también puede
- * consultar el detalle y las recepciones de un vehículo desde su pantalla de
- * trabajo con {@code MI_TRABAJO:VER}.</p>
+ * ({@code RECEPCION:VER}, {@code RECEPCION:CREAR}, {@code RECEPCION:EDITAR} y
+ * {@code RECEPCION:CAMBIAR_ESTADO}). El mecánico también puede consultar el detalle y
+ * las recepciones de un vehículo desde su pantalla de trabajo con {@code MI_TRABAJO:VER}.</p>
+ *
+ * <p>Una recepción solo puede editarse o anularse mientras no tenga una orden de trabajo
+ * emitida y su estado no sea {@code ANULADA}. La entrega del vehículo se registra cuando la
+ * orden enlazada ya está {@code FINALIZADO} o {@code ENTREGADO}; al cerrar la orden desde
+ * Órdenes de trabajo, la recepción se marca como entregada de forma sincronizada.</p>
  */
 @RestController
 @RequestMapping("/api/recepciones")
@@ -112,6 +119,59 @@ public class RecepcionController {
         var guardada = recepcionService.crearRecepcion(data, photos, idUsuarioActual());
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(recepcionService.obtenerPorId(guardada.getId()));
+    }
+
+    /**
+     * Actualiza los datos de inspección de una recepción.
+     *
+     * <p>Exige {@code RECEPCION:EDITAR}. Solo se permite mientras la recepción no tenga
+     * orden de trabajo y su estado no sea {@code ANULADA}; cualquier otro caso produce 400
+     * con el mensaje funcional correspondiente. La actualización es parcial tolerante: los
+     * campos omitidos o {@code null} conservan su valor actual.</p>
+     *
+     * @param id    identificador de la recepción
+     * @param datos campos de inspección a actualizar
+     * @return la recepción actualizada (200)
+     */
+    @PutMapping("/{id}")
+    @PreAuthorize("hasAuthority('RECEPCION:EDITAR')")
+    public ResponseEntity<RecepcionResponse> actualizarRecepcion(
+            @PathVariable Long id,
+            @Valid @RequestBody ActualizarRecepcionRequest datos) {
+        return ResponseEntity.ok(recepcionService.actualizar(id, datos));
+    }
+
+    /**
+     * Anula una recepción sin orden de trabajo emitida.
+     *
+     * <p>Exige {@code RECEPCION:CAMBIAR_ESTADO}. El estado pasa a {@code ANULADA}. Si la
+     * recepción ya estaba anulada la operación es idempotente y devuelve 200 sin error; si
+     * ya tiene una orden de trabajo se rechaza con 400.</p>
+     *
+     * @param id identificador de la recepción
+     * @return la recepción anulada en formato {@link RecepcionResponse} (200)
+     */
+    @PatchMapping("/{id}/anular")
+    @PreAuthorize("hasAuthority('RECEPCION:CAMBIAR_ESTADO')")
+    public ResponseEntity<RecepcionResponse> anularRecepcion(@PathVariable Long id) {
+        return ResponseEntity.ok(recepcionService.anular(id));
+    }
+
+    /**
+     * Registra la entrega del vehículo de una recepción con orden cerrada.
+     *
+     * <p>Exige {@code RECEPCION:CAMBIAR_ESTADO}. Solo procede si la recepción está
+     * {@code CON_ORDEN}, tiene una orden enlazada y esa orden está {@code FINALIZADO} o
+     * {@code ENTREGADO}. Si ya estaba {@code ENTREGADO} es idempotente (200); en otro caso
+     * responde 400 con el mensaje funcional. El cambio queda auditado como {@code STATUS}.</p>
+     *
+     * @param id identificador de la recepción
+     * @return la recepción entregada en formato {@link RecepcionResponse} (200)
+     */
+    @PatchMapping("/{id}/entregar")
+    @PreAuthorize("hasAuthority('RECEPCION:CAMBIAR_ESTADO')")
+    public ResponseEntity<RecepcionResponse> entregarRecepcion(@PathVariable Long id) {
+        return ResponseEntity.ok(recepcionService.entregar(id));
     }
 
     /**

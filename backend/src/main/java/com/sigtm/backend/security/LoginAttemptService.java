@@ -17,6 +17,7 @@ import java.util.Locale;
 public class LoginAttemptService {
     private static final int MAX_LOGIN_FAILURES = 5;
     private static final int MAX_RESET_REQUESTS = 3;
+    private static final int MAX_REGISTRATION_REQUESTS = 5;
     private static final Duration WINDOW = Duration.ofMinutes(15);
     private final Cache<String, Attempt> attempts = CacheBuilder.newBuilder()
             .expireAfterWrite(WINDOW)
@@ -41,6 +42,19 @@ public class LoginAttemptService {
     public void recordResetRequest(String email) {
         String key = normalize("reset", email);
         check(key, MAX_RESET_REQUESTS);
+        record(key);
+    }
+
+    /**
+     * Limita los autoregistros por correo para evitar cuentas masivas y envíos
+     * de correo abusivos.
+     *
+     * @param email correo del registro
+     * @throws TooManyRequestsException si se superó el límite de la ventana
+     */
+    public void recordRegistrationRequest(String email) {
+        String key = normalize("registro", email);
+        check(key, MAX_REGISTRATION_REQUESTS);
         record(key);
     }
 

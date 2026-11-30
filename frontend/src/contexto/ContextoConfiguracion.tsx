@@ -2,7 +2,8 @@ import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { getSettings, updateSettings } from '../servicios/configuracionServicio';
 import type { Settings } from '../servicios/configuracionServicio';
-import { writeBrandCache } from '../lib/marca';
+import { readBrandCache, writeBrandCache } from '../lib/marca';
+import { usePermissions } from './ContextoPermisos';
 
 interface SettingsContextValue {
   settings: Settings | null;
@@ -18,8 +19,20 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const { hasPermission, loading: permissionsLoading } = usePermissions();
+  const canViewSettings = hasPermission('CONFIGURACION:VER');
 
   const refresh = async () => {
+    if (!canViewSettings) {
+      const cached = readBrandCache();
+      if (cached.name.trim()) {
+        document.title = `${cached.name.trim()} | SIGTM`;
+      }
+      setSettings(null);
+      setError(null);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -38,9 +51,14 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   };
 
   useEffect(() => {
+    if (permissionsLoading) return;
+    if (!canViewSettings) {
+      refresh();
+      return;
+    }
     refresh();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [permissionsLoading, canViewSettings]);
 
   const save = async (patch: Partial<Settings>) => {
     if (!settings) {

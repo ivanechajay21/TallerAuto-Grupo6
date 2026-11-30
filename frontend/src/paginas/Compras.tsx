@@ -1,12 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   Check,
   ChevronRight,
   ClipboardCheck,
   Clock3,
   FileText,
   PackageCheck,
+  Pencil,
   Plus,
+  Power,
   RotateCcw,
   Search,
   ShoppingCart,
@@ -39,6 +42,7 @@ import type { Product } from '../servicios/productosServicio';
 import {
   acceptQuote,
   cancelPurchase,
+  cancelQuote,
   createApprovalLevel,
   createPurchase,
   createQuote,
@@ -52,6 +56,9 @@ import {
   getTracking,
   receivePurchase,
   saveTracking,
+  setApprovalLevelActive,
+  updateApprovalLevel,
+  updatePurchase,
 } from '../servicios/comprasServicio';
 import type {
   ApprovalDecision,
@@ -82,7 +89,7 @@ const statusLabel: Record<string, string> = {
 const statusClass: Record<string, string> = {
   PENDIENTE_APROBACION: 'bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300',
   PENDIENTE: 'bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300',
-  PARCIAL: 'bg-violet-50 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300',
+  PARCIAL: 'bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300',
   RECIBIDA: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300',
   RECHAZADA: 'bg-red-50 text-red-700 dark:bg-red-500/15 dark:text-red-300',
   ANULADA: 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400',
@@ -110,7 +117,9 @@ export default function Purchases() {
   const canReceive = hasPermission('COMPRAS:RECEPCIONAR');
   const canCancel = hasPermission('COMPRAS:ANULAR');
   const canTrack = hasPermission('COMPRAS:EDITAR');
+  const canEdit = hasPermission('COMPRAS:EDITAR');
   const canReturn = hasPermission('COMPRAS:DEVOLVER');
+  const canSeeSuppliers = hasPermission('PROVEEDORES:VER');
 
   const [tab, setTab] = useState<Tab>('orders');
   const [orders, setOrders] = useState<PurchaseOrder[]>([]);
@@ -122,6 +131,7 @@ export default function Purchases() {
   const [loading, setLoading] = useState(true);
   const [createOpen, setCreateOpen] = useState(false);
   const [quoteMode, setQuoteMode] = useState(false);
+  const [editingOrder, setEditingOrder] = useState<PurchaseOrder | null>(null);
   const [createForm, setCreateForm] = useState(emptyOrder);
   const [selected, setSelected] = useState<PurchaseOrder | null>(null);
   const [history, setHistory] = useState<ApprovalDecision[]>([]);
@@ -134,16 +144,21 @@ export default function Purchases() {
   const [trackingOpen, setTrackingOpen] = useState(false);
   const [tracking, setTracking] = useState<Partial<Tracking>>({ status: 'EN_TRANSITO' });
   const [levelOpen, setLevelOpen] = useState(false);
+  const [editingLevel, setEditingLevel] = useState<ApprovalLevel | null>(null);
+  const [levelBusy, setLevelBusy] = useState<number | null>(null);
   const [levelForm, setLevelForm] = useState({ level: 1, amountFrom: 0, amountTo: '', requiredRole: 'ROLE_MANAGER', requiredApprovals: 1 });
   const [saving, setSaving] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
+  const [quoteToCancel, setQuoteToCancel] = useState<PurchaseOrder | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
 
   const load = async () => {
     setLoading(true);
     try {
       const [purchases, supplierList, levelList] = await Promise.all([
-        getPurchases(), getSuppliers(false), getApprovalLevels(),
+        getPurchases(),
+        canSeeSuppliers ? getSuppliers(false) : Promise.resolve([] as Supplier[]),
+        getApprovalLevels(),
       ]);
       setOrders(purchases);
       setSuppliers(supplierList);
@@ -212,6 +227,14 @@ export default function Purchases() {
     0
   );
 
+  const formSuppliers = useMemo(() => {
+    const currentSupplier = editingOrder?.supplier;
+    if (!currentSupplier) return suppliers;
+    return suppliers.some((supplier) => supplier.id === currentSupplier.id)
+      ? suppliers
+      : [currentSupplier, ...suppliers];
+  }, [suppliers, editingOrder]);
+
   const loadHistory = async (orderId: number) => {
     try {
       setHistory(await getApprovalHistory(orderId));
@@ -245,23 +268,54 @@ export default function Purchases() {
 
   const openCreateOrder = () => {
     setQuoteMode(false);
+    setEditingOrder(null);
     setCreateForm({ ...emptyOrder, supplierId: suppliers[0]?.id || 0 });
     setCreateOpen(true);
   };
 
   const openCreateQuote = () => {
     setQuoteMode(true);
+    setEditingOrder(null);
     setCreateForm({ ...emptyOrder, supplierId: suppliers[0]?.id || 0 });
     setCreateOpen(true);
   };
 
-  const createOrder = async () => {
+  const openEditOrder = (order: PurchaseOrder) => {
+    const isQuote = order.status === 'COTIZACION';
+    setQuoteMode(isQuote);
+    setEditingOrder(order);
+    setCreateForm({
+      supplierId: order.supplier?.id || 0,
+      expectedDate: order.expectedDate ? order.expectedDate.slice(0, 10) : '',
+      notes: order.notes || '',
+      items: order.items.length
+        ? order.items.map((item) => ({
+          productId: item.product?.id || 0,
+          quantity: item.requestedQuantity,
+          unitCost: Number(item.unitCost) || 0,
+        }))
+        : [{ productId: 0, quantity: 1, unitCost: 0 }],
+    });
+    setCreateOpen(true);
+  };
+
+  const closeCreateModal = () => {
+    setCreateOpen(false);
+    setEditingOrder(null);
+    setQuoteMode(false);
+  };
+
+  const saveOrder = async () => {
     if (!createForm.supplierId || createForm.items.length === 0) {
       toast.error('Validación', 'Selecciona proveedor y al menos un producto.');
       return;
     }
     if (createForm.items.some((item) => !item.productId || item.quantity < 1 || item.unitCost < 0)) {
       toast.error('Validación', 'Revisa productos, cantidades y costos.');
+      return;
+    }
+    if (new Set(createForm.items.map((item) => item.productId)).size !== createForm.items.length) {
+      toast.error('Validación', 'Un producto solo puede aparecer una vez en el documento.');
       return;
     }
     setSaving(true);
@@ -272,7 +326,10 @@ export default function Purchases() {
         notes: createForm.notes || undefined,
         items: createForm.items,
       };
-      if (quoteMode) {
+      if (editingOrder) {
+        await updatePurchase(editingOrder.id, payload);
+        toast.success(quoteMode ? 'Cotización actualizada' : 'Orden actualizada');
+      } else if (quoteMode) {
         await createQuote(payload);
         toast.success('Cotización creada');
         setTab('quotes');
@@ -281,10 +338,11 @@ export default function Purchases() {
         toast.success('Orden creada');
       }
       setCreateOpen(false);
+      setEditingOrder(null);
       setCreateForm({ ...emptyOrder, supplierId: suppliers[0]?.id || 0 });
       load();
     } catch (error: any) {
-      toast.error('Error', error?.response?.data?.message || 'No se pudo crear el documento.');
+      toast.error('Error', error?.response?.data?.message || 'No se pudo guardar el documento.');
     } finally {
       setSaving(false);
     }
@@ -300,6 +358,21 @@ export default function Purchases() {
     }
   };
 
+  const cancelQuoteAction = async () => {
+    if (!quoteToCancel) return;
+    setSaving(true);
+    try {
+      await cancelQuote(quoteToCancel.id);
+      toast.success('Cotización anulada');
+      setQuoteToCancel(null);
+      load();
+    } catch (error: any) {
+      toast.error('Error', error?.response?.data?.message || 'No se pudo anular la cotización.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const decide = async (levelId: number, decision: 'APROBADA' | 'RECHAZADA') => {
     if (!selected) return;
     try {
@@ -309,6 +382,88 @@ export default function Purchases() {
       await loadHistory(selected.id);
     } catch (error: any) {
       toast.error('Error', error?.response?.data?.message || 'No se pudo registrar la decisión.');
+    }
+  };
+
+  const openCreateLevel = () => {
+    setEditingLevel(null);
+    setLevelForm({ level: levels.length + 1, amountFrom: 0, amountTo: '', requiredRole: 'ROLE_MANAGER', requiredApprovals: 1 });
+    setLevelOpen(true);
+  };
+
+  const openEditLevel = (level: ApprovalLevel) => {
+    setEditingLevel(level);
+    setLevelForm({
+      level: level.level,
+      amountFrom: Number(level.amountFrom) || 0,
+      amountTo: level.amountTo != null ? String(level.amountTo) : '',
+      requiredRole: level.requiredRole,
+      requiredApprovals: level.requiredApprovals,
+    });
+    setLevelOpen(true);
+  };
+
+  const closeLevelModal = () => {
+    setLevelOpen(false);
+    setEditingLevel(null);
+  };
+
+  const saveLevel = async () => {
+    if (!levelForm.level || levelForm.level < 1) {
+      toast.error('Validación', 'El nivel debe ser mayor o igual a 1.');
+      return;
+    }
+    if (levelForm.requiredApprovals < 1) {
+      toast.error('Validación', 'Se requiere al menos una aprobación.');
+      return;
+    }
+    if (levelForm.amountTo !== '' && Number(levelForm.amountTo) < Number(levelForm.amountFrom)) {
+      toast.error('Validación', 'El monto "hasta" no puede ser menor que "desde".');
+      return;
+    }
+    const payload = {
+      level: Number(levelForm.level),
+      amountFrom: Number(levelForm.amountFrom) || 0,
+      amountTo: levelForm.amountTo !== '' ? Number(levelForm.amountTo) : undefined,
+      requiredRole: levelForm.requiredRole,
+      requiredApprovals: Number(levelForm.requiredApprovals),
+      active: editingLevel ? editingLevel.active : true,
+    };
+    setSaving(true);
+    try {
+      if (editingLevel) {
+        await updateApprovalLevel(editingLevel.id, payload);
+        toast.success('Nivel actualizado');
+      } else {
+        await createApprovalLevel(payload);
+        toast.success('Nivel creado');
+      }
+      closeLevelModal();
+      await load();
+    } catch (error: any) {
+      const status = error?.response?.status;
+      const message = error?.response?.data?.message;
+      toast.error(
+        status === 409 ? 'Nivel duplicado' : 'Error',
+        message || (status === 409
+          ? `Ya existe un nivel de aprobación con el número ${payload.level}.`
+          : editingLevel ? 'No se pudo actualizar el nivel.' : 'No se pudo crear el nivel.'),
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const toggleLevel = async (level: ApprovalLevel) => {
+    setLevelBusy(level.id);
+    try {
+      await setApprovalLevelActive(level.id, !level.active);
+      toast.success(level.active ? 'Nivel desactivado' : 'Nivel reactivado');
+      await load();
+    } catch (error: any) {
+      toast.error('Error', error?.response?.data?.message || 'No se pudo cambiar el estado del nivel.');
+    } finally {
+      setLevelBusy(null);
     }
   };
 
@@ -431,7 +586,7 @@ export default function Purchases() {
       key: 'status',
       header: 'Estado',
       render: (order) => (
-        <span className={cn('rounded-full px-2 py-1 text-[10px] font-bold', statusClass[order.status] || statusClass.PENDIENTE)}>
+        <span className={cn('rounded-full px-2 py-1 text-[11px] font-bold', statusClass[order.status] || statusClass.PENDIENTE)}>
           {statusLabel[order.status] || order.status}
         </span>
       ),
@@ -445,6 +600,17 @@ export default function Purchases() {
           <button onClick={() => void openDetail(order)} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800" title="Detalle">
             <ChevronRight size={16} />
           </button>
+          {canEdit && order.status === 'PENDIENTE_APROBACION' && (
+            <button
+              type="button"
+              onClick={() => openEditOrder(order)}
+              className="rounded-lg p-2 text-blue-600 transition hover:bg-blue-50 dark:text-blue-300 dark:hover:bg-blue-500/10"
+              title="Editar orden"
+              aria-label={`Editar ${order.code}`}
+            >
+              <Pencil size={16} />
+            </button>
+          )}
           {canReceive && ['PENDIENTE', 'PARCIAL'].includes(order.status) && (
             <button type="button" onClick={() => openReceive(order)} className="rounded-lg p-2 text-emerald-600 transition hover:bg-emerald-50 dark:hover:bg-emerald-500/10" title="Recepcionar" aria-label={`Recepcionar ${order.code}`}>
               <PackageCheck size={16} />
@@ -461,7 +627,7 @@ export default function Purchases() {
               <Truck size={16} />
             </button>
           )}
-          {canCancel && order.status === 'PENDIENTE' && (
+          {canCancel && ['PENDIENTE', 'PENDIENTE_APROBACION', 'PARCIAL', 'RECIBIDA'].includes(order.status) && (
             <button type="button" onClick={() => { setSelected(order); setConfirmCancel(true); }} className="rounded-lg p-2 text-red-500 transition hover:bg-red-50 dark:hover:bg-red-500/10" title="Anular" aria-label={`Anular ${order.code}`}>
               <XCircle size={16} />
             </button>
@@ -497,7 +663,7 @@ export default function Purchases() {
       key: 'status',
       header: 'Estado',
       render: (order) => (
-        <span className="rounded-full bg-amber-50 px-2 py-1 text-[10px] font-bold text-amber-700 dark:bg-amber-500/15 dark:text-amber-300">
+        <span className="rounded-full bg-amber-50 px-2 py-1 text-[11px] font-bold text-amber-700 dark:bg-amber-500/15 dark:text-amber-300">
           {statusLabel[order.status] || order.status}
         </span>
       ),
@@ -511,9 +677,28 @@ export default function Purchases() {
           <button onClick={() => void openDetail(order)} className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-800">
             Ver
           </button>
+          {canEdit && order.status === 'COTIZACION' && (
+            <button
+              type="button"
+              onClick={() => openEditOrder(order)}
+              className="inline-flex items-center gap-1 rounded-lg border border-blue-200 px-2.5 py-1 text-xs font-bold text-blue-600 transition hover:bg-blue-50 dark:border-blue-500/30 dark:text-blue-300 dark:hover:bg-blue-500/10"
+              aria-label={`Editar ${order.code}`}
+            >
+              <Pencil size={12} /> Editar
+            </button>
+          )}
           {canApprove && order.status === 'COTIZACION' && (
             <button onClick={() => void accept(order)} className="rounded-lg bg-blue-600 px-2.5 py-1 text-xs font-bold text-white">
               Aceptar
+            </button>
+          )}
+          {canCancel && order.status === 'COTIZACION' && (
+            <button
+              type="button"
+              onClick={() => setQuoteToCancel(order)}
+              className="rounded-lg border border-red-200 px-2.5 py-1 text-xs font-bold text-red-600 transition hover:bg-red-50 dark:border-red-500/30 dark:text-red-300 dark:hover:bg-red-500/10"
+            >
+              Anular
             </button>
           )}
         </div>
@@ -531,13 +716,20 @@ export default function Purchases() {
       >
         <RefreshCw size={14} className={cn(loading && 'animate-spin')} /> Actualizar
       </button>
-      {canCreate && (
+      {canCreate && canSeeSuppliers && (
         <button onClick={openCreateOrder} className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm shadow-blue-600/20 transition hover:bg-blue-500">
           <Plus size={17} /> Nueva orden
         </button>
       )}
     </>
   );
+
+  const netStockToReverse = selected && ['PARCIAL', 'RECIBIDA'].includes(selected.status)
+    ? selected.items.reduce(
+      (sum, item) => sum + Math.max(0, item.receivedQuantity - item.returnedQuantity),
+      0,
+    )
+    : 0;
 
   return (
     <div className="space-y-6">
@@ -549,15 +741,25 @@ export default function Purchases() {
         actions={headerActions}
         meta={(
           <>
-            <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-semibold text-slate-500 dark:bg-slate-800 dark:text-slate-300">
+            <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-500 dark:bg-slate-800 dark:text-slate-300">
               {baseOrders.length} orden(es)
             </span>
-            <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-semibold text-slate-500 dark:bg-slate-800 dark:text-slate-300">
+            <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-500 dark:bg-slate-800 dark:text-slate-300">
               {quotes.length} cotización(es)
             </span>
           </>
         )}
       />
+
+      {!canSeeSuppliers && (
+        <div className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+          <AlertTriangle size={18} className="mt-0.5 shrink-0" />
+          <p>
+            Tu rol no incluye <span className="font-semibold">PROVEEDORES:VER</span>; no podrás crear compras.
+            Solicita ese permiso a un administrador para registrar órdenes o cotizaciones.
+          </p>
+        </div>
+      )}
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {[
@@ -648,7 +850,7 @@ export default function Purchases() {
               <h2 className="font-semibold">Cotizaciones de proveedor</h2>
               <p className="mt-1 text-sm text-slate-500">Registra ofertas y acéptalas para iniciar el flujo de aprobación.</p>
             </div>
-            {canCreate && (
+            {canCreate && canSeeSuppliers && (
               <button onClick={openCreateQuote} className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-500">
                 <Plus size={16} /> Nueva cotización
               </button>
@@ -678,7 +880,7 @@ export default function Purchases() {
               {canApprove && (
                 <button
                   type="button"
-                  onClick={() => setLevelOpen(true)}
+                  onClick={openCreateLevel}
                   className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
                 >
                   <Plus size={16} /> Configurar nivel
@@ -693,14 +895,16 @@ export default function Purchases() {
                 <h3 className="text-sm font-bold text-slate-800 dark:text-slate-100">Órdenes pendientes</h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400">Selecciona una orden para revisar y decidir.</p>
               </div>
-              <span className="rounded-full bg-amber-50 px-2.5 py-1 text-[10px] font-bold text-amber-700 dark:bg-amber-500/15 dark:text-amber-300">
+              <span className="rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-700 dark:bg-amber-500/15 dark:text-amber-300">
                 {pendingApprovals.length} pendiente(s)
               </span>
             </div>
             {pendingApprovals.length === 0 ? (
-              <div className="px-4 py-10 text-center">
-                <Check size={26} className="mx-auto text-emerald-400" />
-                <p className="mt-2 text-sm font-semibold text-slate-600 dark:text-slate-300">Sin órdenes pendientes</p>
+              <div className="m-4 flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-slate-50/50 px-4 py-10 text-center dark:border-slate-700 dark:bg-slate-800/20">
+                <span className="mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-white text-emerald-500 shadow-sm dark:bg-slate-900 dark:text-emerald-400">
+                  <Check size={22} />
+                </span>
+                <p className="text-sm font-semibold text-slate-600 dark:text-slate-300">Sin órdenes pendientes</p>
                 <p className="mt-1 text-xs text-slate-400">Todas las órdenes están al día.</p>
               </div>
             ) : (
@@ -726,7 +930,7 @@ export default function Purchases() {
                     </span>
                     <span className="shrink-0 text-right">
                       <span className="block text-sm font-bold tabular-nums text-slate-800 dark:text-slate-100">{money(order.total)}</span>
-                      <span className="text-[10px] text-slate-400">{date(order.issueDate)}</span>
+                      <span className="text-[11px] text-slate-400">{date(order.issueDate)}</span>
                     </span>
                     <ChevronRight size={15} className="shrink-0 text-slate-300 dark:text-slate-600" />
                   </button>
@@ -741,16 +945,19 @@ export default function Purchases() {
                 <h3 className="text-sm font-bold text-slate-800 dark:text-slate-100">Niveles configurados</h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400">Reglas aplicadas según el importe de la orden.</p>
               </div>
-              <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-semibold text-slate-500 dark:bg-slate-800 dark:text-slate-300">
+              <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-500 dark:bg-slate-800 dark:text-slate-300">
                 {levels.length} nivel(es)
               </span>
             </div>
             {levels.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-slate-200 px-4 py-10 text-center dark:border-slate-700">
-                <Check size={26} className="mx-auto text-slate-300 dark:text-slate-600" />
-                <p className="mt-2 text-sm font-medium text-slate-500 dark:text-slate-400">No hay niveles configurados.</p>
+              <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-slate-50/50 px-4 py-10 text-center dark:border-slate-700 dark:bg-slate-800/20">
+                <span className="mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-white text-slate-400 shadow-sm dark:bg-slate-900 dark:text-slate-500">
+                  <Check size={22} />
+                </span>
+                <p className="text-sm font-semibold text-slate-600 dark:text-slate-300">No hay niveles configurados.</p>
+                <p className="mt-1 text-xs text-slate-400">Define reglas por importe para ordenar las aprobaciones.</p>
                 {canApprove && (
-                  <button type="button" onClick={() => setLevelOpen(true)} className="mt-3 text-xs font-semibold text-blue-600 hover:text-blue-700 dark:text-blue-400">
+                  <button type="button" onClick={openCreateLevel} className="mt-3 text-xs font-semibold text-blue-600 hover:text-blue-700 dark:text-blue-400">
                     Configurar el primer nivel
                   </button>
                 )}
@@ -762,12 +969,12 @@ export default function Purchases() {
                     <div className="flex items-start justify-between gap-2">
                       <div>
                         <p className="text-sm font-bold text-slate-900 dark:text-white">Nivel {level.level}</p>
-                        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                        <p className="mt-1 text-xs tabular-nums text-slate-500 dark:text-slate-400">
                           {money(level.amountFrom)} {level.amountTo ? `— ${money(level.amountTo)}` : 'en adelante'}
                         </p>
                       </div>
                       <span className={cn(
-                        'rounded-full px-2 py-1 text-[10px] font-bold',
+                        'rounded-full px-2 py-1 text-[11px] font-bold',
                         level.active
                           ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300'
                           : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400',
@@ -776,13 +983,39 @@ export default function Purchases() {
                       </span>
                     </div>
                     <div className="mt-3 flex flex-wrap gap-1.5">
-                      <span className="rounded-full bg-white px-2 py-1 text-[10px] font-semibold text-slate-600 ring-1 ring-slate-200 dark:bg-slate-900 dark:text-slate-300 dark:ring-slate-700">
+                      <span className="rounded-full bg-white px-2 py-1 text-[11px] font-semibold text-slate-600 ring-1 ring-slate-200 dark:bg-slate-900 dark:text-slate-300 dark:ring-slate-700">
                         {roleLabel(level.requiredRole)}
                       </span>
-                      <span className="rounded-full bg-blue-50 px-2 py-1 text-[10px] font-semibold text-blue-700 dark:bg-blue-500/15 dark:text-blue-300">
+                      <span className="rounded-full bg-blue-50 px-2 py-1 text-[11px] font-semibold text-blue-700 dark:bg-blue-500/15 dark:text-blue-300">
                         {level.requiredApprovals} aprobación(es)
                       </span>
                     </div>
+                    {canApprove && (
+                      <div className="mt-3 flex flex-wrap justify-end gap-1.5 border-t border-slate-200 pt-3 dark:border-slate-700">
+                        <button
+                          type="button"
+                          onClick={() => openEditLevel(level)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 transition hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
+                          aria-label={`Editar nivel ${level.level}`}
+                        >
+                          <Pencil size={12} /> Editar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void toggleLevel(level)}
+                          disabled={levelBusy === level.id}
+                          className={cn(
+                            'inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition disabled:opacity-50',
+                            level.active
+                              ? 'border border-red-200 text-red-600 hover:bg-red-50 dark:border-red-500/30 dark:text-red-300 dark:hover:bg-red-500/10'
+                              : 'border border-emerald-200 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-500/30 dark:text-emerald-300 dark:hover:bg-emerald-500/10',
+                          )}
+                          aria-label={`${level.active ? 'Desactivar' : 'Reactivar'} nivel ${level.level}`}
+                        >
+                          <Power size={12} /> {levelBusy === level.id ? 'Guardando...' : level.active ? 'Desactivar' : 'Reactivar'}
+                        </button>
+                      </div>
+                    )}
                   </article>
                 ))}
               </div>
@@ -794,7 +1027,7 @@ export default function Purchases() {
               <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <p className="font-semibold text-amber-900 dark:text-amber-200">Aprobar orden {selected.code}</p>
-                  <p className="mt-1 text-sm text-amber-700 dark:text-amber-300">Total: {money(selected.total)}</p>
+                  <p className="mt-1 text-sm tabular-nums text-amber-700 dark:text-amber-300">Total: {money(selected.total)}</p>
                 </div>
                 <button type="button" onClick={() => void openDetail(selected)} className="inline-flex items-center gap-1.5 self-start rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-amber-800 transition hover:bg-amber-100 dark:border-amber-500/30 dark:bg-slate-900 dark:text-amber-200 sm:self-auto">
                   Ver detalle <ChevronRight size={13} />
@@ -861,15 +1094,23 @@ export default function Purchases() {
 
       {createOpen && (
         <Modal
-          title={quoteMode ? 'Nueva cotización' : 'Nueva orden de compra'}
-          description={quoteMode ? 'Registra una oferta de proveedor para evaluarla antes de comprar.' : 'Selecciona al proveedor y las líneas de productos que deseas adquirir.'}
+          title={editingOrder
+            ? (quoteMode ? 'Editar cotización' : 'Editar orden de compra')
+            : quoteMode ? 'Nueva cotización' : 'Nueva orden de compra'}
+          description={editingOrder
+            ? (quoteMode
+              ? 'Actualiza el proveedor y las líneas de la cotización mientras siga vigente.'
+              : 'Actualiza el proveedor y las líneas mientras la orden siga pendiente de aprobación.')
+            : quoteMode ? 'Registra una oferta de proveedor para evaluarla antes de comprar.' : 'Selecciona al proveedor y las líneas de productos que deseas adquirir.'}
           icon={quoteMode ? FileText : ShoppingCart}
           size="xl"
-          onClose={() => setCreateOpen(false)}
+          onClose={closeCreateModal}
           footer={
             <>
-              <button onClick={() => setCreateOpen(false)} className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-800">Cancelar</button>
-              <button onClick={createOrder} disabled={saving} className="rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-500 disabled:opacity-50">{saving ? 'Guardando...' : quoteMode ? 'Crear cotización' : 'Crear orden'}</button>
+              <button onClick={closeCreateModal} className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-800">Cancelar</button>
+              <button onClick={saveOrder} disabled={saving} className="rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-500 disabled:opacity-50">
+                {saving ? 'Guardando...' : editingOrder ? 'Guardar cambios' : quoteMode ? 'Crear cotización' : 'Crear orden'}
+              </button>
             </>
           }
         >
@@ -885,7 +1126,7 @@ export default function Purchases() {
               <CampoFormulario label="Proveedor" required>
                 <select value={createForm.supplierId} onChange={(event) => setCreateForm({ ...createForm, supplierId: Number(event.target.value) })} className={estiloCampo}>
                   <option value={0}>Selecciona un proveedor</option>
-                  {suppliers.map((supplier) => <option key={supplier.id} value={supplier.id}>{supplier.businessName}</option>)}
+                  {formSuppliers.map((supplier) => <option key={supplier.id} value={supplier.id}>{supplier.businessName}</option>)}
                 </select>
               </CampoFormulario>
               <CampoFormulario label="Fecha esperada" hint="Opcional. Se usa para planificar la entrega.">
@@ -998,27 +1239,27 @@ export default function Purchases() {
         >
           <div className="space-y-5">
             <div className="overflow-hidden rounded-2xl border border-slate-200 shadow-sm dark:border-slate-700">
-              <div className="bg-gradient-to-r from-blue-600 via-blue-600 to-indigo-600 px-5 py-5 text-white">
+              <div className="bg-gradient-to-r from-blue-600 via-blue-500 to-blue-400 px-5 py-5 text-white">
                 <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                   <div>
-                    <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-blue-100">Orden de compra</p>
+                    <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-blue-100">Orden de compra</p>
                     <p className="mt-1 font-mono text-xl font-bold tracking-wide">{selected.code}</p>
                     <p className="mt-1 text-sm text-blue-100">{selected.supplier?.businessName || 'Sin proveedor'}</p>
                   </div>
                   <div className="sm:text-right">
-                    <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-blue-100">Total de la orden</p>
+                    <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-blue-100">Total de la orden</p>
                     <p className="mt-1 text-2xl font-bold tabular-nums">{money(selected.total)}</p>
                   </div>
                 </div>
                 <div className="mt-4 flex flex-wrap items-center gap-2">
-                  <span className="rounded-full bg-white/15 px-2.5 py-1 text-[10px] font-bold ring-1 ring-inset ring-white/20">
+                  <span className="rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-bold ring-1 ring-inset ring-white/20">
                     {statusLabel[selected.status] || selected.status}
                   </span>
-                  <span className="rounded-full bg-white/10 px-2.5 py-1 text-[10px] font-semibold text-blue-50">
+                  <span className="rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-blue-50">
                     {selected.items.length} línea(s)
                   </span>
                   {selected.expectedDate && (
-                    <span className="rounded-full bg-white/10 px-2.5 py-1 text-[10px] font-semibold text-blue-50">
+                    <span className="rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-blue-50">
                       Entrega: {date(selected.expectedDate)}
                     </span>
                   )}
@@ -1031,7 +1272,7 @@ export default function Purchases() {
                   ['Entrega prevista', selected.expectedDate ? date(selected.expectedDate) : 'Sin fecha'],
                 ].map(([label, value]) => (
                   <div key={label} className="px-4 py-3">
-                    <p className="text-[10px] font-bold uppercase tracking-wide text-slate-400">{label}</p>
+                    <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500 dark:text-slate-400">{label}</p>
                     <p className="mt-1 truncate text-sm font-semibold text-slate-800 dark:text-slate-100">{value}</p>
                   </div>
                 ))}
@@ -1044,19 +1285,19 @@ export default function Purchases() {
                   <h3 className="text-sm font-bold text-slate-800 dark:text-slate-100">Detalle de la orden</h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400">Productos, cantidades y costos comprometidos.</p>
                 </div>
-                <span className="rounded-full bg-white px-2.5 py-1 text-[10px] font-semibold text-slate-500 ring-1 ring-slate-200 dark:bg-slate-900 dark:text-slate-300 dark:ring-slate-700">
+                <span className="rounded-full bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-500 ring-1 ring-slate-200 dark:bg-slate-900 dark:text-slate-300 dark:ring-slate-700">
                   {selected.items.length} ítem(s)
                 </span>
               </div>
               <div className="overflow-x-auto">
                 <table className="min-w-[560px] w-full text-sm">
-                  <thead className="bg-white text-left text-[10px] font-bold uppercase tracking-wide text-slate-400 dark:bg-slate-900">
+                  <thead className="bg-white text-left text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500 dark:bg-slate-900 dark:text-slate-400">
                     <tr>
-                      <th className="px-4 py-2.5">Producto</th>
-                      <th className="px-3 py-2.5 text-right">Solicitado</th>
-                      <th className="px-3 py-2.5 text-right">Recibido</th>
-                      <th className="px-3 py-2.5 text-right">Costo unit.</th>
-                      <th className="px-4 py-2.5 text-right">Subtotal</th>
+                      <th scope="col" className="px-4 py-3">Producto</th>
+                      <th scope="col" className="px-4 py-3 text-right">Solicitado</th>
+                      <th scope="col" className="px-4 py-3 text-right">Recibido</th>
+                      <th scope="col" className="px-4 py-3 text-right">Costo unit.</th>
+                      <th scope="col" className="px-4 py-3 text-right">Subtotal</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -1069,14 +1310,14 @@ export default function Purchases() {
                             </span>
                             <div className="min-w-0">
                               <p className="truncate font-semibold text-slate-800 dark:text-slate-100">{item.product?.name || 'Producto'}</p>
-                              <p className="font-mono text-[10px] text-slate-400">{item.product?.code || '—'}</p>
+                              <p className="font-mono text-[11px] tabular-nums text-slate-500 dark:text-slate-400">{item.product?.code || '—'}</p>
                             </div>
                           </div>
                         </td>
-                        <td className="px-3 py-3 text-right tabular-nums text-slate-600 dark:text-slate-300">{item.requestedQuantity}</td>
-                        <td className="px-3 py-3 text-right tabular-nums">
+                        <td className="px-4 py-3 text-right tabular-nums text-slate-600 dark:text-slate-300">{item.requestedQuantity}</td>
+                        <td className="px-4 py-3 text-right tabular-nums">
                           <span className={cn(
-                            'rounded-full px-2 py-0.5 text-[10px] font-bold',
+                            'rounded-full px-2 py-0.5 text-[11px] font-bold',
                             item.receivedQuantity >= item.requestedQuantity
                               ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300'
                               : 'bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300'
@@ -1084,7 +1325,7 @@ export default function Purchases() {
                             {item.receivedQuantity}
                           </span>
                         </td>
-                        <td className="px-3 py-3 text-right tabular-nums text-slate-600 dark:text-slate-300">{money(item.unitCost)}</td>
+                        <td className="px-4 py-3 text-right tabular-nums text-slate-600 dark:text-slate-300">{money(item.unitCost)}</td>
                         <td className="px-4 py-3 text-right font-bold tabular-nums text-slate-900 dark:text-white">{money(item.requestedQuantity * item.unitCost)}</td>
                       </tr>
                     ))}
@@ -1130,9 +1371,11 @@ export default function Purchases() {
                   <ClipboardCheck size={15} className="text-blue-600 dark:text-blue-300" /> Historial de aprobación
                 </h3>
                 {history.length === 0 ? (
-                  <p className="mt-3 rounded-xl border border-dashed border-slate-200 px-3 py-5 text-center text-xs text-slate-400 dark:border-slate-700">
-                    Sin decisiones registradas.
-                  </p>
+                  <div className="mt-3 flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50/50 px-3 py-6 text-center dark:border-slate-700 dark:bg-slate-800/20">
+                    <ClipboardCheck size={18} className="text-slate-400 dark:text-slate-500" />
+                    <p className="mt-2 text-xs font-semibold text-slate-500 dark:text-slate-400">Sin decisiones registradas.</p>
+                    <p className="mt-0.5 text-[11px] text-slate-400">Las aprobaciones aparecerán aquí.</p>
+                  </div>
                 ) : (
                   <ol className="relative mt-4 space-y-4 border-l border-slate-200 pl-4 dark:border-slate-700">
                     {history.map((item) => (
@@ -1202,7 +1445,7 @@ export default function Purchases() {
                 <div key={item.id} className="flex flex-col gap-3 rounded-xl border border-slate-200 p-3 sm:flex-row sm:items-center dark:border-slate-700">
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">{item.product.name}</p>
-                    <p className="text-xs text-slate-500">Pendiente: {pending} · Costo: {money(item.unitCost)}</p>
+                    <p className="text-xs text-slate-500">Pendiente: <span className="tabular-nums">{pending}</span> · Costo: <span className="tabular-nums">{money(item.unitCost)}</span></p>
                   </div>
                   <label className="flex items-center gap-2 text-xs text-slate-500">
                     Recibir
@@ -1241,7 +1484,7 @@ export default function Purchases() {
                 <div key={item.id} className="flex flex-col gap-3 rounded-xl border border-slate-200 p-3 sm:flex-row sm:items-center dark:border-slate-700">
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-semibold">{item.product.name}</p>
-                    <p className="text-xs text-slate-500">Disponible para devolver: {available} · Costo: {money(item.unitCost)}</p>
+                    <p className="text-xs text-slate-500">Disponible para devolver: <span className="tabular-nums">{available}</span> · Costo: <span className="tabular-nums">{money(item.unitCost)}</span></p>
                   </div>
                   <label className="flex items-center gap-2 text-xs text-slate-500">
                     Devolver
@@ -1289,24 +1532,19 @@ export default function Purchases() {
 
       {levelOpen && (
         <Modal
-          title="Nuevo nivel de aprobación"
-          description="Define el rango de importe y el rol que podrá aprobar las órdenes."
+          title={editingLevel ? `Editar nivel ${editingLevel.level}` : 'Nuevo nivel de aprobación'}
+          description={editingLevel
+            ? 'Actualiza el rango de importe o el rol responsable. Los cambios aplican a las nuevas órdenes.'
+            : 'Define el rango de importe y el rol que podrá aprobar las órdenes.'}
           icon={Check}
           size="md"
-          onClose={() => setLevelOpen(false)}
+          onClose={closeLevelModal}
           footer={
             <>
-              <button onClick={() => setLevelOpen(false)} className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-800">Cancelar</button>
-              <button onClick={async () => {
-                try {
-                  await createApprovalLevel({ ...levelForm, amountTo: levelForm.amountTo ? Number(levelForm.amountTo) : undefined, active: true });
-                  toast.success('Nivel creado');
-                  setLevelOpen(false);
-                  load();
-                } catch (error: any) {
-                  toast.error('Error', error?.response?.data?.message || 'No se pudo crear el nivel.');
-                }
-              }} className="rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-500">Guardar nivel</button>
+              <button onClick={closeLevelModal} className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-800">Cancelar</button>
+              <button onClick={saveLevel} disabled={saving} className="rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-500 disabled:opacity-50">
+                {saving ? 'Guardando...' : editingLevel ? 'Guardar cambios' : 'Guardar nivel'}
+              </button>
             </>
           }
         >
@@ -1342,10 +1580,30 @@ export default function Purchases() {
         </Modal>
       )}
 
-      <ConfirmDialog open={confirmCancel} title="Anular orden de compra" message="Solo se pueden anular órdenes pendientes sin recepciones."
+      <ConfirmDialog
+        open={!!quoteToCancel}
+        title="Anular cotización"
+        message={quoteToCancel
+          ? `La cotización ${quoteToCancel.code} pasará a estado anulada y ya no podrá aceptarse.`
+          : 'La cotización pasará a estado anulada.'}
+        confirmLabel="Anular"
+        busy={saving}
+        onCancel={() => setQuoteToCancel(null)}
+        onConfirm={() => void cancelQuoteAction()}
+      />
+
+      <ConfirmDialog
+        open={confirmCancel}
+        title={selected && ['PARCIAL', 'RECIBIDA'].includes(selected.status)
+          ? 'Anular orden con reversión de stock'
+          : 'Anular orden de compra'}
+        message={selected && ['PARCIAL', 'RECIBIDA'].includes(selected.status)
+          ? `La orden ${selected.code} pasará a estado anulada y se revertirán ${netStockToReverse} unidad(es) netas recibidas al inventario. Las recepciones y devoluciones previas quedarán registradas en el historial de la orden.`
+          : 'Solo se pueden anular órdenes pendientes sin recepciones.'}
         confirmLabel="Anular" busy={saving} onCancel={() => setConfirmCancel(false)}
         onConfirm={async () => {
           if (!selected) return;
+          setSaving(true);
           try {
             await cancelPurchase(selected.id);
             toast.success('Orden anulada');
@@ -1353,6 +1611,8 @@ export default function Purchases() {
             load();
           } catch (error: any) {
             toast.error('Error', error?.response?.data?.message || 'No se pudo anular la orden.');
+          } finally {
+            setSaving(false);
           }
         }} />
     </div>

@@ -21,8 +21,9 @@ import {
   EyeOff,
   CheckCircle2,
   RefreshCw,
+  Trash2,
 } from 'lucide-react';
-import { getPaginatedUsers, getUserById, updateUser, setUserActive, createUser, getOnlineUsers } from '../servicios/usuariosServicio';
+import { getPaginatedUsers, getUserById, updateUser, setUserActive, deleteUser, createUser, getOnlineUsers } from '../servicios/usuariosServicio';
 import type { UserInfo, UpdateUserPayload, CreateUserPayload, UserStatusFilter, UserSummary } from '../servicios/usuariosServicio';
 import { getRoles } from '../servicios/rolesServicio';
 import type { Role } from '../servicios/rolesServicio';
@@ -36,15 +37,20 @@ import TarjetaMetrica from '../componentes/interfaz/TarjetaMetrica';
 import { cn } from '../lib/utilidades';
 import { ROLE_LABELS, roleLabel } from '../lib/roles';
 import Pagination from '../componentes/interfaz/Paginacion';
+import ResponsiveTable from '../componentes/interfaz/TablaAdaptable';
+import type { ResponsiveColumn } from '../componentes/interfaz/TablaAdaptable';
+import SelectorVista from '../componentes/interfaz/SelectorVista';
+import type { ModoVista } from '../componentes/interfaz/SelectorVista';
+import ConfirmDialog from '../componentes/interfaz/DialogoConfirmacion';
 
 const ROLE_OPTIONS = Object.keys(ROLE_LABELS);
 
 const ROLE_COLORS: Record<string, string> = {
   ROLE_ADMIN: 'bg-blue-50 text-blue-700 ring-blue-600/20',
-  ROLE_MANAGER: 'bg-indigo-50 text-indigo-700 ring-indigo-600/20',
+  ROLE_MANAGER: 'bg-blue-50 text-blue-700 ring-blue-600/20',
   ROLE_RECEPTIONIST: 'bg-emerald-50 text-emerald-700 ring-emerald-600/20',
   ROLE_MECHANIC: 'bg-amber-50 text-amber-700 ring-amber-600/20',
-  ROLE_STOREKEEPER: 'bg-violet-50 text-violet-700 ring-violet-600/20',
+  ROLE_STOREKEEPER: 'bg-blue-50 text-blue-700 ring-blue-600/20',
 };
 
 function lastSeenLabel(dateStr?: string): string {
@@ -78,6 +84,7 @@ export default function Users() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<UserStatusFilter>('TODOS');
   const [roleFilter, setRoleFilter] = useState('TODOS');
+  const [vista, setVista] = useState<ModoVista>('tarjetas');
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [totalElements, setTotalElements] = useState(0);
@@ -89,6 +96,8 @@ export default function Users() {
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<UserInfo | null>(null);
   const [showCreate, setShowCreate] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState<UserInfo | null>(null);
+  const [deletingId, setDeletingId] = useState<number | null>(null);
 
   const roleOptions = roles
     .map((role) => ({ value: role.name, label: ROLE_LABELS[role.name] ?? role.name.replace('ROLE_', '') }))
@@ -162,7 +171,7 @@ export default function Users() {
   const openDetail = async (id: number) => {
     try {
       setSelected(await getUserById(id));
-    } catch (error) {
+    } catch {
       toast.error('Error', 'No se pudo cargar el detalle del usuario.');
     }
   };
@@ -170,6 +179,34 @@ export default function Users() {
   const replaceUser = (updated: UserInfo) => {
     setSelected(updated);
     refresh();
+  };
+
+  // Baja lógica: solo cuentas activas, nunca la propia y nunca un administrador
+  // cuando quien opera no lo es (la misma regla que aplica el backend).
+  const canDeleteUser = (user: UserInfo) =>
+    canChangeStatus &&
+    user.active &&
+    user.id !== me?.id &&
+    (user.roleName !== 'ROLE_ADMIN' || me?.roleName === 'ROLE_ADMIN');
+
+  const handleDelete = async () => {
+    if (!confirmDelete) return;
+    const target = confirmDelete;
+    setDeletingId(target.id);
+    try {
+      const updated = await deleteUser(target.id);
+      toast.success(
+        'Usuario dado de baja',
+        `${updated.name} ${updated.lastName} quedó inactivo. Sus datos se conservan y podrás reactivarlo cuando lo necesites.`
+      );
+      setConfirmDelete(null);
+      if (selected?.id === target.id) setSelected(updated);
+      refresh();
+    } catch (err: any) {
+      toast.error('Error', err?.response?.data?.message || 'No se pudo dar de baja al usuario.');
+    } finally {
+      setDeletingId(null);
+    }
   };
 
   const legacyOnline = (user: UserInfo) =>
@@ -190,6 +227,63 @@ export default function Users() {
     { label: 'En línea ahora', value: stats.online, icon: ShieldCheck, tone: 'violet', filter: null },
   ] as const;
 
+  const userColumns: ResponsiveColumn<UserInfo>[] = [
+    {
+      key: 'user',
+      header: 'Usuario',
+      render: (u) => (
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-blue-500 to-blue-600 text-[11px] font-bold text-white">
+            {`${u.name?.[0] ?? ''}${u.lastName?.[0] ?? ''}`.toUpperCase() || 'US'}
+          </span>
+          <div className="min-w-0">
+            <p className="truncate text-xs font-bold text-slate-800 dark:text-slate-100">
+              {u.name} {u.lastName}
+            </p>
+            <p className="truncate text-[11px] text-slate-400">@{u.username}</p>
+          </div>
+        </div>
+      ),
+    },
+    { key: 'role', header: 'Rol', render: (u) => <span className="text-xs text-slate-600 dark:text-slate-300">{roleLabel(u.roleName)}</span> },
+    {
+      key: 'contact',
+      header: 'Contacto',
+      render: (u) => (
+        <div className="min-w-0 text-[11px] text-slate-500 dark:text-slate-400">
+          <p className="truncate">{u.email}</p>
+          {u.phone && <p className="truncate">{u.phone}</p>}
+        </div>
+      ),
+    },
+    {
+      key: 'status',
+      header: 'Estado',
+      render: (u) => (
+        <span className={cn('inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold', u.active ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300' : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400')}>
+          {u.active ? 'Activo' : 'Inactivo'}
+        </span>
+      ),
+    },
+    { key: 'last', header: 'Última conexión', render: (u) => <span className="text-[11px] text-slate-500 dark:text-slate-400">{u.lastLogin ? lastSeenLabel(u.lastLogin) : 'Sin conexiones'}</span> },
+    {
+      key: 'actions',
+      header: '',
+      render: (u) => (
+        <div className="flex justify-end gap-1">
+          <button type="button" onClick={() => void openDetail(u.id)} className="rounded-lg border border-slate-200 p-1.5 text-slate-500 transition hover:bg-blue-50 hover:text-blue-600 dark:border-slate-700 dark:hover:bg-blue-500/10 dark:hover:text-blue-300" title="Ver y editar" aria-label={`Ver ${u.username}`}>
+            <Eye size={14} />
+          </button>
+          {canDeleteUser(u) && (
+            <button type="button" onClick={() => setConfirmDelete(u)} disabled={deletingId === u.id} className="rounded-lg border border-red-200 p-1.5 text-red-500 transition hover:bg-red-50 disabled:opacity-40 dark:border-red-500/30 dark:hover:bg-red-500/10" title="Eliminar usuario (baja lógica)" aria-label={`Eliminar ${u.username}`}>
+              <Trash2 size={14} />
+            </button>
+          )}
+        </div>
+      ),
+    },
+  ];
+
   return (
     <div className="space-y-6">
       <EncabezadoModulo
@@ -208,10 +302,10 @@ export default function Users() {
         ) : undefined}
         meta={(
           <>
-            <span className="rounded-full bg-blue-50 px-2.5 py-1 text-[10px] font-semibold text-blue-700 dark:bg-blue-500/15 dark:text-blue-300">
+            <span className="rounded-full bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-blue-700 dark:bg-blue-500/15 dark:text-blue-300">
               {stats.total} usuario(s)
             </span>
-            <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
+            <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
               {stats.online} en línea
             </span>
           </>
@@ -267,8 +361,9 @@ export default function Users() {
                 setSearch(e.target.value);
                 setPage(1);
               }}
-              className="block w-full rounded-xl border border-slate-300 py-2.5 pl-10 pr-10 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20 dark:border-slate-600 dark:bg-slate-900 dark:text-white dark:placeholder:text-slate-500"
+              className={cn(estiloCampo, 'pl-10 pr-10')}
               placeholder="Buscar por nombre, usuario, correo o rol..."
+              aria-label="Buscar usuarios"
             />
             {search && (
               <button
@@ -313,7 +408,7 @@ export default function Users() {
                 setRoleFilter(e.target.value);
                 setPage(1);
               }}
-              className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-200"
+              className={cn(estiloCampo, 'w-auto py-1.5 text-xs font-medium')}
               aria-label="Filtrar por rol"
             >
               <option value="TODOS">Todos los roles</option>
@@ -323,16 +418,17 @@ export default function Users() {
                 </option>
               ))}
             </select>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
               <span className="relative flex h-1.5 w-1.5">
                 <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
                 <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-emerald-500" />
               </span>
               En vivo
             </span>
-            <span className="text-sm font-medium text-slate-500 dark:text-slate-400">
+            <span className="text-sm font-medium tabular-nums text-slate-500 dark:text-slate-400">
               {totalElements} {totalElements === 1 ? 'usuario' : 'usuarios'}
             </span>
+            <SelectorVista vista={vista} onChange={setVista} />
             {(search || statusFilter !== 'TODOS' || roleFilter !== 'TODOS') && (
               <button
                 type="button"
@@ -357,6 +453,26 @@ export default function Users() {
             <div key={i} className="h-52 animate-pulse rounded-2xl bg-slate-200 dark:bg-slate-800" />
           ))}
         </div>
+      ) : vista === 'tabla' ? (
+        <>
+          <ResponsiveTable
+            columns={userColumns}
+            rows={users}
+            keyField={(u) => u.id}
+            emptyMessage="No se encontraron usuarios con los filtros seleccionados."
+            pageSize={0}
+            itemLabel="usuarios"
+          />
+          <Pagination
+            page={page}
+            pageCount={totalPages}
+            onChange={setPage}
+            total={totalElements}
+            from={totalElements === 0 ? 0 : (page - 1) * 10 + 1}
+            to={Math.min(totalElements, (page - 1) * 10 + users.length)}
+            itemLabel="usuarios"
+          />
+        </>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {users.map((user) => {
@@ -381,24 +497,23 @@ export default function Users() {
                   }
                 }}
                 className={cn(
-                  'group relative cursor-pointer overflow-hidden rounded-2xl border bg-white text-left shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-blue-500/40 dark:bg-slate-900',
+                  'group flex h-full cursor-pointer flex-col rounded-2xl border bg-white p-4 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-blue-500/40 dark:bg-slate-900 sm:p-5',
                   user.active
-                    ? 'border-slate-200 hover:border-blue-200 dark:border-slate-700 dark:hover:border-blue-500/40'
-                    : 'border-red-200/70 opacity-90 hover:border-red-300 dark:border-red-500/30'
+                    ? 'border-slate-200 hover:border-blue-300 dark:border-slate-700 dark:hover:border-blue-500/40'
+                    : 'border-slate-200 bg-slate-50/70 opacity-95 hover:border-red-200 dark:border-slate-700 dark:bg-slate-900/60 dark:hover:border-red-500/30'
                 )}
               >
-                <div className={cn('h-1.5', user.active ? 'bg-gradient-to-r from-blue-500 to-indigo-500' : 'bg-red-400')} />
-                <div className="p-4 sm:p-5">
-                  <div className="flex items-start gap-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex min-w-0 items-center gap-3">
                     <div className="relative shrink-0">
                       {user.avatarUrl ? (
                         <img
                           src={user.avatarUrl}
                           alt={`${user.name} ${user.lastName}`}
-                          className="h-12 w-12 rounded-full object-cover ring-2 ring-slate-100 dark:ring-slate-800"
+                          className="h-12 w-12 rounded-2xl object-cover ring-1 ring-slate-200 dark:ring-slate-700"
                         />
                       ) : (
-                        <div className="flex h-12 w-12 items-center justify-center rounded-full bg-gradient-to-br from-blue-500 to-indigo-600 text-sm font-bold text-white shadow-sm">
+                        <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-500 to-blue-600 text-sm font-bold text-white shadow-sm">
                           {user.name.charAt(0)}
                           {user.lastName.charAt(0)}
                         </div>
@@ -411,67 +526,98 @@ export default function Users() {
                         title={isOnline ? 'En línea' : 'Desconectado'}
                       />
                     </div>
-                    <div className="min-w-0 flex-1">
+                    <div className="min-w-0">
                       <p className="truncate text-sm font-bold text-slate-900 dark:text-white">
                         {user.name} {user.lastName}
                       </p>
-                      <p className="truncate text-xs text-slate-400 dark:text-slate-500">@{user.username}</p>
-                      <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                        <span className={cn('inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold ring-1 ring-inset', ROLE_COLORS[role] || ROLE_COLORS.ROLE_ADMIN)}>
-                          {label}
-                        </span>
-                        <span className={cn(
-                          'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold',
-                          user.active ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-300' : 'bg-red-50 text-red-600 dark:bg-red-500/15 dark:text-red-300'
-                        )}>
-                          <span className={cn('h-1 w-1 rounded-full', user.active ? 'bg-emerald-500' : 'bg-red-500')} />
-                          {user.active ? 'Activo' : 'Inactivo'}
-                        </span>
-                      </div>
+                      <p className="truncate text-[11px] text-slate-400 dark:text-slate-500">@{user.username}</p>
                     </div>
                   </div>
-
-                  <div className="mt-3.5 space-y-1.5 text-xs">
-                    <a
-                      href={`mailto:${user.email}`}
-                      onClick={(event) => event.stopPropagation()}
-                      className="flex items-center gap-2 truncate text-slate-500 transition hover:text-blue-600 dark:text-slate-400 dark:hover:text-blue-400"
-                    >
-                      <Mail size={13} className="shrink-0" /> <span className="truncate">{user.email}</span>
-                    </a>
-                    {user.phone && (
-                      <a
-                        href={`tel:${user.phone.replace(/[^\d+]/g, '')}`}
-                        onClick={(event) => event.stopPropagation()}
-                        className="flex items-center gap-2 text-slate-500 transition hover:text-blue-600 dark:text-slate-400 dark:hover:text-blue-400"
-                      >
-                        <Phone size={13} /> {user.phone}
-                      </a>
+                  <span
+                    className={cn(
+                      'inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold',
+                      user.active
+                        ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300'
+                        : 'bg-red-50 text-red-600 dark:bg-red-500/15 dark:text-red-300'
                     )}
-                  </div>
+                  >
+                    <span className={cn('h-1.5 w-1.5 rounded-full', user.active ? 'bg-emerald-500' : 'bg-red-500')} />
+                    {user.active ? 'Activo' : 'Inactivo'}
+                  </span>
+                </div>
 
-                  {!user.active && (
-                    <div className="mt-3 flex items-center gap-1.5 rounded-lg bg-red-50 px-2.5 py-1.5 text-[11px] font-medium text-red-600 dark:bg-red-500/10 dark:text-red-400">
-                      <ShieldAlert size={13} /> Acceso deshabilitado
-                    </div>
+                <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                  <span className={cn('inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ring-inset', ROLE_COLORS[role] || ROLE_COLORS.ROLE_ADMIN)}>
+                    {label}
+                  </span>
+                  {isOnline && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
+                      <ShieldCheck size={10} /> En línea
+                    </span>
                   )}
+                </div>
 
-                  <div className="mt-3 flex items-center justify-between gap-2 border-t border-slate-100 pt-3 text-[11px] text-slate-500 dark:border-slate-800 dark:text-slate-400">
-                    <span className="flex min-w-0 items-center gap-1">
-                      {isOnline ? (
-                        <span className="flex items-center gap-1 font-medium text-emerald-600 dark:text-emerald-400">
-                          <ShieldCheck size={13} /> En línea ahora
-                        </span>
-                      ) : (
-                        <span className="flex items-center gap-1 truncate" title={user.lastLogin ? `Última ${lastSeenLabel(user.lastLogin)}` : 'Sin conexiones registradas'}>
-                          <Clock size={13} className="shrink-0" /> Última {lastSeenLabel(user.lastLogin)}
-                        </span>
-                      )}
-                    </span>
-                    <span className="flex shrink-0 items-center gap-1 font-semibold text-blue-600 dark:text-blue-400">
-                      <Eye size={13} /> Ver y editar
-                    </span>
-                  </div>
+                <div className="mt-4 flex-1 space-y-2 rounded-xl border border-slate-100 bg-slate-50/70 p-3 text-[11px] dark:border-slate-800 dark:bg-slate-800/40">
+                  <a
+                    href={`mailto:${user.email}`}
+                    onClick={(event) => event.stopPropagation()}
+                    className="flex items-center gap-2 truncate text-slate-600 transition hover:text-blue-600 dark:text-slate-300 dark:hover:text-blue-400"
+                  >
+                    <Mail size={13} className="shrink-0 text-slate-400" />
+                    <span className="truncate">{user.email}</span>
+                  </a>
+                  <p className="flex items-center gap-2 text-slate-500 dark:text-slate-400">
+                    <Phone size={13} className="shrink-0 text-slate-400" />
+                    <span className="truncate">{user.phone || 'Sin teléfono registrado'}</span>
+                  </p>
+                </div>
+
+                {!user.active && (
+                  <p className="mt-2 flex items-center gap-1.5 text-[11px] font-semibold text-red-600 dark:text-red-400">
+                    <ShieldAlert size={12} /> Acceso deshabilitado
+                  </p>
+                )}
+
+                <div className="mt-auto flex items-center justify-between gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+                  <span className="flex min-w-0 items-center gap-1 text-[11px] text-slate-500 dark:text-slate-400">
+                    {isOnline ? (
+                      <span className="flex items-center gap-1 font-medium text-emerald-600 dark:text-emerald-400">
+                        <ShieldCheck size={12} /> En línea ahora
+                      </span>
+                    ) : (
+                      <span className="flex items-center gap-1 truncate" title={user.lastLogin ? `Última ${lastSeenLabel(user.lastLogin)}` : 'Sin conexiones registradas'}>
+                        <Clock size={12} className="shrink-0" /> {user.lastLogin ? `Última ${lastSeenLabel(user.lastLogin)}` : 'Sin conexiones'}
+                      </span>
+                    )}
+                  </span>
+                  <span className="flex shrink-0 items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        openDetail(user.id);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-600 transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-blue-500/10 dark:hover:text-blue-300"
+                      aria-label={`Ver ${user.username}`}
+                    >
+                      <Eye size={12} /> Ver
+                    </button>
+                    {canDeleteUser(user) && (
+                      <button
+                        type="button"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          setConfirmDelete(user);
+                        }}
+                        disabled={deletingId === user.id}
+                        title="Eliminar usuario (baja lógica)"
+                        aria-label={`Eliminar ${user.username}`}
+                        className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-red-200 bg-red-50 text-red-600 transition hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-40 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300 dark:hover:bg-red-500/20"
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    )}
+                  </span>
                 </div>
               </div>
             );
@@ -528,6 +674,28 @@ export default function Users() {
           onCreated={refresh}
         />
       )}
+
+      <ConfirmDialog
+        open={!!confirmDelete}
+        title="Eliminar usuario"
+        message={
+          confirmDelete && (
+            <>
+              ¿Dar de baja la cuenta de{' '}
+              <span className="font-semibold text-slate-700 dark:text-slate-200">
+                {confirmDelete.name} {confirmDelete.lastName} (@{confirmDelete.username})
+              </span>
+              ? Es una <span className="font-semibold text-slate-700 dark:text-slate-200">baja lógica</span>: el usuario
+              y sus datos se conservan en el sistema, solo perderá el acceso y podrá reactivarse más adelante.
+            </>
+          )
+        }
+        confirmLabel="Eliminar usuario"
+        busyLabel="Eliminando..."
+        busy={deletingId !== null}
+        onConfirm={handleDelete}
+        onCancel={() => setConfirmDelete(null)}
+      />
     </div>
   );
 }
@@ -642,16 +810,55 @@ function UserCreateModal({
           icon={UserRound}
         >
           <CampoFormulario label="Nombre" required>
-            <input value={name} onChange={(e) => setName(e.target.value)} className={estiloCampo} />
+            <input
+              id="new-user-name"
+              name="name"
+              type="text"
+              autoComplete="given-name"
+              placeholder="Ej. María Fernanda"
+              required
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              className={estiloCampo}
+            />
           </CampoFormulario>
           <CampoFormulario label="Apellidos" required>
-            <input value={lastName} onChange={(e) => setLastName(e.target.value)} className={estiloCampo} />
+            <input
+              id="new-user-lastName"
+              name="lastName"
+              type="text"
+              autoComplete="family-name"
+              placeholder="Ej. González Pérez"
+              required
+              value={lastName}
+              onChange={(e) => setLastName(e.target.value)}
+              className={estiloCampo}
+            />
           </CampoFormulario>
           <CampoFormulario label="Correo electrónico" required>
-            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className={estiloCampo} />
+            <input
+              id="new-user-email"
+              name="email"
+              type="email"
+              autoComplete="email"
+              placeholder="usuario@taller.pe"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              className={estiloCampo}
+            />
           </CampoFormulario>
           <CampoFormulario label="Teléfono">
-            <input value={phone} onChange={(e) => setPhone(e.target.value)} className={estiloCampo} />
+            <input
+              id="new-user-phone"
+              name="phone"
+              type="tel"
+              autoComplete="tel"
+              placeholder="Ej. 987 654 321"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              className={estiloCampo}
+            />
           </CampoFormulario>
         </SeccionFormulario>
 
@@ -661,10 +868,26 @@ function UserCreateModal({
           icon={ShieldCheck}
         >
           <CampoFormulario label="Usuario" required>
-            <input value={username} onChange={(e) => setUsername(e.target.value)} className={estiloCampo} autoComplete="username" />
+            <input
+              id="new-user-username"
+              name="username"
+              type="text"
+              placeholder="Ej. mgonzalez"
+              required
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              className={estiloCampo}
+              autoComplete="username"
+            />
           </CampoFormulario>
           <CampoFormulario label="Rol" required>
-            <select value={roleName} onChange={(e) => setRoleName(e.target.value)} className={estiloCampo}>
+            <select
+              id="new-user-role"
+              name="roleName"
+              value={roleName}
+              onChange={(e) => setRoleName(e.target.value)}
+              className={estiloCampo}
+            >
               {roleOptions.map((role) => (
                 <option key={role.value} value={role.value}>{role.label}</option>
               ))}
@@ -673,11 +896,16 @@ function UserCreateModal({
           <CampoFormulario label="Contraseña" required>
             <div className="relative">
               <input
+                id="new-user-password"
+                name="password"
                 type={showPassword ? 'text' : 'password'}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 className={`${estiloCampo} pr-10`}
                 autoComplete="new-password"
+                placeholder="Mínimo 12 caracteres"
+                required
+                aria-describedby="password-requirements"
               />
               <button
                 type="button"
@@ -691,11 +919,20 @@ function UserCreateModal({
           </CampoFormulario>
           <CampoFormulario label="Confirmar contraseña" required>
             <input
+              id="new-user-password-confirm"
+              name="confirmPassword"
               type={showPassword ? 'text' : 'password'}
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
               className={estiloCampo}
               autoComplete="new-password"
+              required
+              aria-invalid={Boolean(password && confirmPassword && password !== confirmPassword) || undefined}
+              aria-describedby={
+                password && confirmPassword && password !== confirmPassword
+                  ? 'password-requirements password-match-error'
+                  : 'password-requirements'
+              }
             />
           </CampoFormulario>
         </SeccionFormulario>
@@ -703,7 +940,7 @@ function UserCreateModal({
         <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 dark:border-slate-700 dark:bg-slate-800/30">
           <div className="flex items-center justify-between gap-3">
             <p className="text-xs font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">Seguridad de la contraseña</p>
-            <span className={cn('text-[11px] font-semibold', passwordValid ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400')}>
+            <span className={cn('text-[11px] font-semibold tabular-nums', passwordValid ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400')}>
               {passwordScore}/4
             </span>
           </div>
@@ -716,7 +953,7 @@ function UserCreateModal({
               style={{ width: `${(passwordScore / 4) * 100}%` }}
             />
           </div>
-          <div className="mt-2 grid grid-cols-2 gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+          <div id="password-requirements" className="mt-2 grid grid-cols-2 gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
             {[
               ['length', '12 a 72 caracteres'],
               ['upper', 'Una mayúscula'],
@@ -733,7 +970,7 @@ function UserCreateModal({
             })}
           </div>
           {password && confirmPassword && password !== confirmPassword && (
-            <p className="mt-2 text-[11px] font-medium text-red-600 dark:text-red-400" role="alert">
+            <p id="password-match-error" className="mt-2 text-[11px] font-medium text-red-600 dark:text-red-400" role="alert">
               Las contraseñas no coinciden.
             </p>
           )}
@@ -860,7 +1097,7 @@ function UserEditModal({
         {user.avatarUrl ? (
           <img src={user.avatarUrl} alt="Perfil" className="h-14 w-14 rounded-full object-cover" />
         ) : (
-          <div className="flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-br from-blue-500 to-indigo-600 text-lg font-bold text-white">
+          <div className="flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-br from-blue-500 to-blue-600 text-lg font-bold text-white">
             {user.name.charAt(0)}
             {user.lastName.charAt(0)}
           </div>
@@ -889,16 +1126,16 @@ function UserEditModal({
           icon={UserRound}
         >
           <CampoFormulario label="Nombre" required>
-            <input id="usr-name" type="text" value={name} onChange={(e) => setName(e.target.value)} className={estiloCampo} />
+            <input id="usr-name" name="name" type="text" autoComplete="given-name" required value={name} onChange={(e) => setName(e.target.value)} className={estiloCampo} />
           </CampoFormulario>
           <CampoFormulario label="Apellidos" required>
-            <input id="usr-last" type="text" value={lastName} onChange={(e) => setLastName(e.target.value)} className={estiloCampo} />
+            <input id="usr-last" name="lastName" type="text" autoComplete="family-name" required value={lastName} onChange={(e) => setLastName(e.target.value)} className={estiloCampo} />
           </CampoFormulario>
           <CampoFormulario label="Correo electrónico">
-            <input id="usr-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} className={estiloCampo} />
+            <input id="usr-email" name="email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} className={estiloCampo} />
           </CampoFormulario>
           <CampoFormulario label="Teléfono">
-            <input id="usr-phone" type="text" value={phone} onChange={(e) => setPhone(e.target.value)} className={estiloCampo} />
+            <input id="usr-phone" name="phone" type="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} className={estiloCampo} />
           </CampoFormulario>
         </SeccionFormulario>
 
@@ -910,6 +1147,7 @@ function UserEditModal({
           <CampoFormulario label="Rol" required>
             <select
               id="usr-role"
+              name="roleName"
               value={roleName}
               onChange={(e) => setRoleName(e.target.value)}
               disabled={!canEdit}
@@ -926,6 +1164,7 @@ function UserEditModal({
           >
             <input
               id="usr-pass"
+              name="newPassword"
               type="password"
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
@@ -937,7 +1176,7 @@ function UserEditModal({
         </SeccionFormulario>
 
         {user.lastLogin && (
-          <p className="text-xs text-slate-400 dark:text-slate-500">
+          <p className="text-xs tabular-nums text-slate-400 dark:text-slate-500">
             Última sesión: {new Date(user.lastLogin).toLocaleString('es-ES')}
           </p>
         )}

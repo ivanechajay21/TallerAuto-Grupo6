@@ -22,6 +22,7 @@ import java.util.Locale;
 public class ServicioCatalogoService {
 
     private final ServicioCatalogoRepository servicioCatalogoRepository;
+    private final AuditoriaService auditoriaService;
 
     /**
      * Lista los servicios activos que pueden ofrecerse en las órdenes de trabajo.
@@ -122,6 +123,24 @@ public class ServicioCatalogoService {
             servicio.setActive(detallesServicio.getActive());
         }
         return servicioCatalogoRepository.save(servicio);
+    }
+
+    /**
+     * Eliminación lógica: desactiva el servicio manteniendo su historial y las
+     * órdenes que lo referencian.
+     *
+     * @param id identificador del servicio
+     * @throws ResourceNotFoundException si el servicio no existe
+     */
+    @Transactional
+    public void eliminarServicio(Long id) {
+        ServicioCatalogo servicio = obtenerPorId(id);
+        if (Boolean.TRUE.equals(servicio.getActive())) {
+            servicio.setActive(false);
+            servicioCatalogoRepository.save(servicio);
+            auditoriaService.registrar("DELETE", "SERVICIO", servicio.getId(),
+                    "Servicio desactivado: " + servicio.getCode() + " — " + servicio.getName());
+        }
     }
 
     private void validar(ServicioCatalogo servicio, boolean requiereCodigo) {

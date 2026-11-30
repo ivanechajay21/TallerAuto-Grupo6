@@ -4,7 +4,7 @@
     if (theme === 'dark') {
       document.documentElement.classList.add('dark');
     }
-  } catch (error) {
+  } catch {
     /* localStorage puede estar bloqueado; se usa el tema claro por defecto. */
   }
 })();

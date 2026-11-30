@@ -1,6 +1,8 @@
 package com.sigtm.backend.service;
 
 import com.sigtm.backend.model.*;
+import com.sigtm.backend.exception.DuplicateResourceException;
+import com.sigtm.backend.exception.ResourceNotFoundException;
 import com.sigtm.backend.repository.*;
 import com.sigtm.backend.security.services.UserDetailsImpl;
 import org.junit.jupiter.api.AfterEach;
@@ -108,5 +110,112 @@ class AprobacionCompraServiceTest {
 
         assertThrows(IllegalArgumentException.class, () -> service().decidir(4L, 2L, "DUDOSA", null));
         verify(decisions, never()).save(any());
+    }
+
+    @Test
+    void actualizaNivelExistenteConNuevosDatos() {
+        NivelAprobacionCompra existente = nivel(2L, 1);
+        NivelAprobacionCompra datos = NivelAprobacionCompra.builder().level(3)
+                .amountFrom(new BigDecimal("100.00")).amountTo(new BigDecimal("500.00"))
+                .requiredRole("ROLE_ADMIN").requiredApprovals(2).active(true).build();
+        when(levels.findById(2L)).thenReturn(Optional.of(existente));
+        when(levels.findByLevel(3)).thenReturn(Optional.of(existente));
+        when(levels.save(existente)).thenReturn(existente);
+
+        NivelAprobacionCompra saved = service().actualizarNivel(2L, datos);
+
+        assertEquals(3, saved.getLevel());
+        assertEquals(new BigDecimal("100.00"), saved.getAmountFrom());
+        assertEquals(new BigDecimal("500.00"), saved.getAmountTo());
+        assertEquals("ROLE_ADMIN", saved.getRequiredRole());
+        assertEquals(2, saved.getRequiredApprovals());
+        verify(audit).registrar(eq("UPDATE"), eq("NIVEL_APROBACION"), eq(2L), contains("Nivel 3"));
+    }
+
+    @Test
+    void rechazaNivelDuplicadoAlActualizar() {
+        NivelAprobacionCompra existente = nivel(2L, 1);
+        NivelAprobacionCompra otro = nivel(9L, 2);
+        NivelAprobacionCompra datos = NivelAprobacionCompra.builder().level(2)
+                .amountFrom(BigDecimal.ZERO).requiredRole("ROLE_MANAGER").requiredApprovals(1).build();
+        when(levels.findById(2L)).thenReturn(Optional.of(existente));
+        when(levels.findByLevel(2)).thenReturn(Optional.of(otro));
+
+        assertThrows(DuplicateResourceException.class, () -> service().actualizarNivel(2L, datos));
+        verify(levels, never()).save(any());
+    }
+
+    @Test
+    void rechazaRangoDeMontosInvalidoAlActualizar() {
+        NivelAprobacionCompra existente = nivel(2L, 1);
+        NivelAprobacionCompra datos = NivelAprobacionCompra.builder().level(1)
+                .amountFrom(new BigDecimal("500.00")).amountTo(new BigDecimal("100.00"))
+                .requiredRole("ROLE_MANAGER").requiredApprovals(1).build();
+        when(levels.findById(2L)).thenReturn(Optional.of(existente));
+
+        assertThrows(IllegalArgumentException.class, () -> service().actualizarNivel(2L, datos));
+        verify(levels, never()).save(any());
+    }
+
+    @Test
+    void rechazaNivelSinAprobacionesAlActualizar() {
+        NivelAprobacionCompra existente = nivel(2L, 1);
+        NivelAprobacionCompra datos = NivelAprobacionCompra.builder().level(1)
+                .amountFrom(BigDecimal.ZERO).requiredRole("ROLE_MANAGER").requiredApprovals(0).build();
+        when(levels.findById(2L)).thenReturn(Optional.of(existente));
+
+        assertThrows(IllegalArgumentException.class, () -> service().actualizarNivel(2L, datos));
+        verify(levels, never()).save(any());
+    }
+
+    @Test
+    void fallaAlActualizarNivelInexistente() {
+        NivelAprobacionCompra datos = NivelAprobacionCompra.builder().level(1)
+                .amountFrom(BigDecimal.ZERO).requiredRole("ROLE_MANAGER").requiredApprovals(1).build();
+        when(levels.findById(99L)).thenReturn(Optional.empty());
+
+        assertThrows(ResourceNotFoundException.class, () -> service().actualizarNivel(99L, datos));
+        verify(levels, never()).save(any());
+    }
+
+    @Test
+    void activaYDesactivaUnNivel() {
+        NivelAprobacionCompra level = nivel(2L, 1);
+        when(levels.findById(2L)).thenReturn(Optional.of(level));
+        when(levels.save(level)).thenReturn(level);
+
+        assertFalse(service().cambiarEstadoNivel(2L, false).getActive());
+        assertTrue(service().cambiarEstadoNivel(2L, true).getActive());
+
+        verify(audit).registrar(eq("UPDATE"), eq("NIVEL_APROBACION"), eq(2L), contains(" desactivado"));
+        verify(audit).registrar(eq("UPDATE"), eq("NIVEL_APROBACION"), eq(2L), contains(" activado"));
+    }
+
+    @Test
+    void fallaAlCambiarEstadoDeNivelInexistente() {
+        when(levels.findById(99L)).thenReturn(Optional.empty());
+
+        assertThrows(ResourceNotFoundException.class, () -> service().cambiarEstadoNivel(99L, false));
+        verify(levels, never()).save(any());
+    }
+
+    @Test
+    void listarNivelesIncluyeInactivosOrdenadosPorNivel() {
+        NivelAprobacionCompra primero = nivel(1L, 1);
+        NivelAprobacionCompra segundo = nivel(2L, 2);
+        segundo.setActive(false);
+        when(levels.findAllByOrderByLevelAsc()).thenReturn(List.of(primero, segundo));
+
+        List<NivelAprobacionCompra> resultado = service().niveles();
+
+        assertEquals(2, resultado.size());
+        assertFalse(resultado.get(1).getActive());
+        verify(levels).findAllByOrderByLevelAsc();
+    }
+
+    private NivelAprobacionCompra nivel(Long id, int numero) {
+        return NivelAprobacionCompra.builder().id(id).level(numero)
+                .amountFrom(BigDecimal.ZERO).requiredRole("ROLE_MANAGER")
+                .requiredApprovals(1).active(true).build();
     }
 }

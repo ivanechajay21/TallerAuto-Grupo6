@@ -64,17 +64,18 @@ public class DataInitializer implements CommandLineRunner {
     /**
      * Permisos de catálogo iniciales por rol de sistema (coherentes con la autorización
      * por permiso que exigen los controllers vía @PreAuthorize("hasAuthority(...)") y con
-     * la matriz de Roles y Permisos del frontend). ADMIN y MANAGER reciben el catálogo
-     * completo; los demás roles, solo lo que aparece aquí.
+     * la matriz de Roles y Permisos del frontend). ADMIN recibe el catálogo completo;
+     * MANAGER recibe el catálogo completo salvo los permisos de escritura de roles
+     * ({@link #ROLES_GESTION_CODIGOS}); los demás roles, solo lo que aparece aquí.
      */
     private static final java.util.Map<String, java.util.Set<String>> PERMISOS_POR_ROL = java.util.Map.of(
             "ROLE_RECEPTIONIST", java.util.Set.of(
                     "DASHBOARD:VER", "NOTIFICACIONES:VER",
                     "CLIENTES:VER", "CLIENTES:CREAR", "CLIENTES:EDITAR",
                     "VEHICULOS:VER", "VEHICULOS:CREAR", "VEHICULOS:EDITAR",
-                    "CITAS:VER", "CITAS:CREAR", "CITAS:CAMBIAR_ESTADO",
+                    "CITAS:VER", "CITAS:CREAR", "CITAS:EDITAR", "CITAS:ELIMINAR", "CITAS:CAMBIAR_ESTADO",
                     "ORDENES:VER", "ORDENES:CREAR", "ORDENES:EDITAR", "ORDENES:CAMBIAR_ESTADO",
-                    "ITEMS:VER", "ITEMS:CREAR", "ITEMS:EDITAR", "ITEMS:ELIMINAR", "ITEMS:CAMBIAR_ESTADO",
+                    "ITEMS:CREAR", "ITEMS:EDITAR", "ITEMS:ELIMINAR", "ITEMS:CAMBIAR_ESTADO",
                     "RECEPCION:VER", "RECEPCION:CREAR",
                     "PRODUCTOS:VER",
                     "FACTURAS:VER", "FACTURAS:CREAR",
@@ -88,6 +89,16 @@ public class DataInitializer implements CommandLineRunner {
                     "PRODUCTOS:VER",
                     "MOVIMIENTOS:VER", "MOVIMIENTOS:CREAR",
                     "PROVEEDORES:VER", "COMPRAS:VER", "COMPRAS:RECEPCIONAR"));
+
+    /**
+     * Permisos de escritura sobre roles y permisos. Solo {@code ROLE_ADMIN} los recibe
+     * durante la siembra: aunque {@code ROLE_MANAGER} parte del catálogo completo (y
+     * conserva {@code ROLES:VER} para consultar la matriz), no debe poder crear, editar,
+     * eliminar roles ni asignar permisos. Esta excepción se aplica de forma explícita al
+     * repartir el catálogo para no ampliar los poderes del gerente.
+     */
+    private static final java.util.Set<String> ROLES_GESTION_CODIGOS = java.util.Set.of(
+            "ROLES:CREAR", "ROLES:EDITAR", "ROLES:ELIMINAR", "ROLES:ASIGNAR");
 
     /**
      * Ejecuta la siembra de todos los datos iniciales del sistema.
@@ -158,22 +169,22 @@ public class DataInitializer implements CommandLineRunner {
         List<SubmoduleSpec> specs = new ArrayList<>(List.of(
                 new SubmoduleSpec("DASHBOARD", "DASHBOARD", "Dashboard", "VER"),
                 new SubmoduleSpec("NOTIFICATIONS", "NOTIFICACIONES", "Notificaciones", "VER"),
-                new SubmoduleSpec("CUSTOMERS", "CLIENTES", "Clientes", "VER", "CREAR", "EDITAR", "ELIMINAR", "EXPORTAR"),
-                new SubmoduleSpec("VEHICLES", "VEHICULOS", "Vehículos", "VER", "CREAR", "EDITAR", "ELIMINAR", "EXPORTAR"),
+                new SubmoduleSpec("CUSTOMERS", "CLIENTES", "Clientes", "VER", "CREAR", "EDITAR", "ELIMINAR"),
+                new SubmoduleSpec("VEHICLES", "VEHICULOS", "Vehículos", "VER", "CREAR", "EDITAR", "ELIMINAR"),
                 new SubmoduleSpec("APPOINTMENTS", "CITAS", "Citas", "VER", "CREAR", "EDITAR", "ELIMINAR", "CAMBIAR_ESTADO"),
-                new SubmoduleSpec("WORK_ORDERS", "ORDENES", "Órdenes", "VER", "CREAR", "EDITAR", "ELIMINAR", "EXPORTAR", "APROBAR", "ASIGNAR", "CAMBIAR_ESTADO"),
-                new SubmoduleSpec("WORK_ORDERS_ITEMS", "ITEMS", "Ítems", "VER", "CREAR", "EDITAR", "ELIMINAR", "CAMBIAR_ESTADO"),
+                new SubmoduleSpec("WORK_ORDERS", "ORDENES", "Órdenes", "VER", "CREAR", "EDITAR", "ELIMINAR", "CAMBIAR_ESTADO"),
+                new SubmoduleSpec("WORK_ORDERS_ITEMS", "ITEMS", "Ítems", "CREAR", "EDITAR", "ELIMINAR", "CAMBIAR_ESTADO"),
                 new SubmoduleSpec("RECEPTION", "RECEPCION", "Recepción", "VER", "CREAR", "EDITAR", "CAMBIAR_ESTADO"),
-                new SubmoduleSpec("MY_WORK", "MI_TRABAJO", "Mi trabajo", "VER", "EDITAR", "CAMBIAR_ESTADO"),
-                new SubmoduleSpec("INVENTORY", "PRODUCTOS", "Productos", "VER", "CREAR", "EDITAR", "ELIMINAR", "EXPORTAR"),
-                new SubmoduleSpec("INVENTORY_MOVS", "MOVIMIENTOS", "Movimientos", "VER", "CREAR", "EXPORTAR"),
+                new SubmoduleSpec("MY_WORK", "MI_TRABAJO", "Mi trabajo", "VER", "CAMBIAR_ESTADO"),
+                new SubmoduleSpec("INVENTORY", "PRODUCTOS", "Productos", "VER", "CREAR", "EDITAR", "ELIMINAR"),
+                new SubmoduleSpec("INVENTORY_MOVS", "MOVIMIENTOS", "Movimientos", "VER", "CREAR"),
                 new SubmoduleSpec("SUPPLIERS", "PROVEEDORES", "Proveedores", "VER", "CREAR", "EDITAR", "ELIMINAR"),
                 new SubmoduleSpec("PURCHASES", "COMPRAS", "Compras", "VER", "CREAR", "EDITAR", "APROBAR", "RECEPCIONAR", "DEVOLVER", "ANULAR"),
-                new SubmoduleSpec("BILLING", "FACTURAS", "Facturas", "VER", "CREAR", "EDITAR", "ELIMINAR", "EXPORTAR", "APROBAR"),
+                new SubmoduleSpec("BILLING", "FACTURAS", "Facturas", "VER", "CREAR", "ELIMINAR", "EXPORTAR", "APROBAR"),
                 new SubmoduleSpec("REPORTS", "REPORTES", "Reportes", "VER", "EXPORTAR"),
-                new SubmoduleSpec("AUDIT", "AUDITORIA", "Auditoría", "VER", "EXPORTAR"),
+                new SubmoduleSpec("AUDIT", "AUDITORIA", "Auditoría", "VER"),
                 new SubmoduleSpec("CONFIG", "CONFIGURACION", "Configuración", "VER", "EDITAR"),
-                new SubmoduleSpec("USERS", "USUARIOS", "Usuarios", "VER", "CREAR", "EDITAR", "ELIMINAR", "EXPORTAR", "ASIGNAR", "CAMBIAR_ESTADO"),
+                new SubmoduleSpec("USERS", "USUARIOS", "Usuarios", "VER", "CREAR", "EDITAR", "CAMBIAR_ESTADO"),
                 new SubmoduleSpec("ROLES", "ROLES", "Roles y permisos", "VER", "CREAR", "EDITAR", "ELIMINAR", "ASIGNAR")
         ));
 
@@ -219,9 +230,11 @@ public class DataInitializer implements CommandLineRunner {
 
         // Asignación de permisos a los roles del sistema:
         //  - Roles nuevos/vacíos reciben el catálogo según su matriz (PERMISOS_POR_ROL);
-        //    ADMIN y MANAGER reciben el catálogo completo.
-        //  - Los permisos recién creados en este arranque se otorgan solo a ADMIN y MANAGER;
-        //    los demás roles los reciben únicamente si el administrador los asigna desde la UI.
+        //    ADMIN recibe el catálogo completo y MANAGER el completo salvo los permisos
+        //    de escritura de roles (ROLES_GESTION_CODIGOS).
+        //  - Los permisos recién creados en este arranque se otorgan solo a ADMIN y MANAGER
+        //    (MANAGER nunca los de gestión de roles); los demás roles los reciben únicamente
+        //    si el administrador los asigna desde la UI.
         //  - CONFIGURACIÓN se entrega por defecto solo a ADMIN y MANAGER (única vez, al crearse
         //    los permisos); lo anterior evita pisar restricciones hechas por el administrador.
         List<Permiso> full = permissionRepository.findAll();
@@ -231,7 +244,9 @@ public class DataInitializer implements CommandLineRunner {
             boolean fresh = role.getPermissions() == null || role.getPermissions().isEmpty();
             if (fresh) {
                 if ("ROLE_ADMIN".equals(role.getName()) || "ROLE_MANAGER".equals(role.getName())) {
-                    role.setPermissions(new java.util.HashSet<>(full));
+                    role.setPermissions(full.stream()
+                            .filter(p -> puedeRecibirPermisoEnSiembra(role.getName(), p))
+                            .collect(java.util.stream.Collectors.toCollection(java.util.HashSet::new)));
                 } else {
                     java.util.Set<String> codes = PERMISOS_POR_ROL.getOrDefault(role.getName(), java.util.Set.of());
                     role.setPermissions(new java.util.HashSet<>(
@@ -242,11 +257,21 @@ public class DataInitializer implements CommandLineRunner {
             }
             if (!createdNow.isEmpty()
                     && ("ROLE_ADMIN".equals(role.getName()) || "ROLE_MANAGER".equals(role.getName()))) {
-                role.getPermissions().addAll(createdNow);
+                role.getPermissions().addAll(createdNow.stream()
+                        .filter(p -> puedeRecibirPermisoEnSiembra(role.getName(), p))
+                        .toList());
             }
             if (!createdNow.isEmpty() && "ROLE_STOREKEEPER".equals(role.getName())) {
                 role.getPermissions().addAll(createdNow.stream()
                         .filter(p -> java.util.Set.of("PROVEEDORES:VER", "COMPRAS:VER", "COMPRAS:RECEPCIONAR").contains(p.getCode()))
+                        .toList());
+            }
+            // El recepcionista gestiona la agenda: garantizamos edición y baja de citas
+            // aunque el rol ya existiera antes de incorporar estos permisos a su matriz.
+            if ("ROLE_RECEPTIONIST".equals(role.getName()) && !fresh) {
+                java.util.Set<String> agenda = java.util.Set.of("CITAS:EDITAR", "CITAS:ELIMINAR");
+                role.getPermissions().addAll(full.stream()
+                        .filter(p -> p.getCode() != null && agenda.contains(p.getCode()))
                         .toList());
             }
             if (configJustCreated
@@ -256,6 +281,22 @@ public class DataInitializer implements CommandLineRunner {
             }
             roleRepository.save(role);
         });
+    }
+
+    /**
+     * Indica si un rol puede recibir un permiso durante la siembra inicial.
+     *
+     * <p>Regla explícita: los permisos de gestión de roles ({@link #ROLES_GESTION_CODIGOS})
+     * se reservan a {@code ROLE_ADMIN}. El resto de roles, incluido {@code ROLE_MANAGER},
+     * conservan {@code ROLES:VER} para consultar la matriz, pero no los de escritura. Los
+     * permisos nuevos que se añadan al catálogo en el futuro mantienen el mecanismo
+     * habitual (ADMIN y MANAGER los reciben al crearse).</p>
+     */
+    private static boolean puedeRecibirPermisoEnSiembra(String roleName, Permiso permiso) {
+        if ("ROLE_ADMIN".equals(roleName)) {
+            return true;
+        }
+        return permiso.getCode() == null || !ROLES_GESTION_CODIGOS.contains(permiso.getCode());
     }
 
     private void seedServiceCatalog() {

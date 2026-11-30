@@ -71,6 +71,17 @@ public class ProveedorService {
                 "Proveedor desactivado: " + proveedor.getBusinessName());
     }
 
+    @Transactional
+    public void reactivar(Long id) {
+        Proveedor proveedor = obtener(id);
+        if (!Boolean.TRUE.equals(proveedor.getActive())) {
+            proveedor.setActive(true);
+            proveedorRepository.save(proveedor);
+            auditoriaService.registrar("UPDATE", "PROVEEDOR", proveedor.getId(),
+                    "Proveedor reactivado: " + proveedor.getBusinessName());
+        }
+    }
+
     private void normalizar(Proveedor proveedor) {
         if (proveedor.getBusinessName() != null) proveedor.setBusinessName(proveedor.getBusinessName().trim());
         if (proveedor.getTaxId() != null) proveedor.setTaxId(proveedor.getTaxId().trim());

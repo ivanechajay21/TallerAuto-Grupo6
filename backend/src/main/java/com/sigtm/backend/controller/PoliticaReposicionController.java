@@ -32,4 +32,18 @@ public class PoliticaReposicionController {
             @Valid @RequestBody PoliticaReposicion data) {
         return ResponseEntity.ok(service.guardarDto(productId, supplierId, data));
     }
+
+    @PatchMapping("/{id}/estado")
+    @PreAuthorize("hasAuthority('COMPRAS:EDITAR')")
+    public ResponseEntity<ComprasResponses.PoliticaReposicionResponse> cambiarEstado(
+            @PathVariable Long id, @RequestParam Boolean active) {
+        return ResponseEntity.ok(service.cambiarEstadoDto(id, active));
+    }
+
+    @DeleteMapping("/{id}")
+    @PreAuthorize("hasAuthority('COMPRAS:EDITAR')")
+    public ResponseEntity<Void> eliminar(@PathVariable Long id) {
+        service.darDeBaja(id);
+        return ResponseEntity.noContent().build();
+    }
 }

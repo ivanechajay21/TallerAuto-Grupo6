@@ -195,6 +195,12 @@ export interface SupplyPlan {
   }>;
 }
 
+export interface UpdatePlanPayload {
+  period: string;
+  notes?: string;
+  items: Array<{ productId: number; suggestedQuantity: number }>;
+}
+
 export interface Forecast {
   id: number;
   period: string;
@@ -235,6 +241,7 @@ export interface BudgetStatus {
   percentageUsed: number;
   alertPercentage: number;
   status: string;
+  active?: boolean;
 }
 
 // Proveedores y contratos
@@ -245,6 +252,8 @@ export const createSupplier = (payload: SupplierPayload) =>
 export const updateSupplier = (id: number, payload: SupplierPayload) =>
   api.put<Supplier>(`/proveedores/${id}`, payload).then((r) => r.data);
 export const deactivateSupplier = (id: number) => api.delete(`/proveedores/${id}`);
+
+export const reactivateSupplier = (id: number) => api.patch(`/proveedores/${id}/reactivar`);
 
 export const getContracts = (supplierId: number) =>
   api.get<Contract[]>(`/proveedores/${supplierId}/contratos`).then((r) => r.data);
@@ -262,10 +271,14 @@ export const getPurchases = () => api.get<PurchaseOrder[]>('/compras').then((r) 
 export const getPurchase = (id: number) => api.get<PurchaseOrder>(`/compras/${id}`).then((r) => r.data);
 export const createPurchase = (payload: CreatePurchasePayload) =>
   api.post<PurchaseOrder>('/compras', payload).then((r) => r.data);
+export const updatePurchase = (id: number, payload: CreatePurchasePayload) =>
+  api.put<PurchaseOrder>(`/compras/${id}`, payload).then((r) => r.data);
 export const createQuote = (payload: CreatePurchasePayload) =>
   api.post<PurchaseOrder>('/cotizaciones-compra', payload).then((r) => r.data);
 export const acceptQuote = (id: number) =>
   api.post<PurchaseOrder>(`/cotizaciones-compra/${id}/aceptar`).then((r) => r.data);
+export const cancelQuote = (id: number) =>
+  api.patch<PurchaseOrder>(`/cotizaciones-compra/${id}/anular`).then((r) => r.data);
 export const cancelPurchase = (id: number) =>
   api.patch<PurchaseOrder>(`/compras/${id}/anular`).then((r) => r.data);
 export const receivePurchase = (id: number, items: Array<{ purchaseItemId: number; quantity: number }>, notes?: string) =>
@@ -286,6 +299,10 @@ export const getApprovalLevels = () =>
   api.get<ApprovalLevel[]>('/compras/aprobaciones/niveles').then((r) => r.data);
 export const createApprovalLevel = (payload: Omit<ApprovalLevel, 'id'>) =>
   api.post<ApprovalLevel>('/compras/aprobaciones/niveles', payload).then((r) => r.data);
+export const updateApprovalLevel = (id: number, payload: Omit<ApprovalLevel, 'id'>) =>
+  api.put<ApprovalLevel>(`/compras/aprobaciones/niveles/${id}`, payload).then((r) => r.data);
+export const setApprovalLevelActive = (id: number, active: boolean) =>
+  api.patch<ApprovalLevel>(`/compras/aprobaciones/niveles/${id}/estado`, null, { params: { active } }).then((r) => r.data);
 export const getApprovalHistory = (orderId: number) =>
   api.get<ApprovalDecision[]>(`/compras/aprobaciones/orden/${orderId}`).then((r) => r.data);
 export const decideApproval = (orderId: number, levelId: number, decision: 'APROBADA' | 'RECHAZADA', comment?: string) =>
@@ -316,6 +333,10 @@ export const savePolicy = (productId: number, supplierId: number | null, payload
 export const getPlans = () => api.get<SupplyPlan[]>('/planificacion-abastecimiento/planes').then((r) => r.data);
 export const createPlan = (payload: { period: string; notes?: string; items: Array<{ productId: number; quantity: number }> }) =>
   api.post<SupplyPlan>('/planificacion-abastecimiento/planes', payload).then((r) => r.data);
+export const updatePlan = (id: number, payload: UpdatePlanPayload) =>
+  api.put<SupplyPlan>(`/planificacion-abastecimiento/planes/${id}`, payload).then((r) => r.data);
+export const deletePlan = (id: number) =>
+  api.delete(`/planificacion-abastecimiento/planes/${id}`);
 export const generatePlan = (period: string, notes?: string) =>
   api.post<SupplyPlan>('/planificacion-abastecimiento/planes/generar', null, { params: { period, notes } }).then((r) => r.data);
 export const convertPlan = (id: number) =>
@@ -338,6 +359,9 @@ export const getBudget = (period: string) =>
   api.get<BudgetStatus>(`/presupuestos-compras/${period}`).then((r) => r.data);
 export const saveBudget = (payload: { period: string; limitAmount: number; alertPercentage: number; active?: boolean }) =>
   api.post('/presupuestos-compras', payload).then((r) => r.data);
+export const deactivateBudget = (period: string) =>
+  api.delete(`/presupuestos-compras/${period}`);
+export const deleteBudget = deactivateBudget;
 
 // Tablero y reportes
 export const getSupplyDashboard = () =>

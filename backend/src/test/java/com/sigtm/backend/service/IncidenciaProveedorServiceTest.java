@@ -61,4 +61,23 @@ class IncidenciaProveedorServiceTest {
         when(incidents.findById(7L)).thenReturn(Optional.empty());
         assertThrows(ResourceNotFoundException.class, () -> service().resolver(7L, "x"));
     }
+
+    @Test
+    void eliminaIncidenciaExistenteYAudita() {
+        IncidenciaProveedor incident = IncidenciaProveedor.builder().id(7L).category("CALIDAD").build();
+        when(incidents.findById(7L)).thenReturn(Optional.of(incident));
+
+        service().eliminar(7L);
+
+        verify(incidents).delete(incident);
+        verify(audit).registrar(eq("DELETE"), eq("INCIDENCIA_PROVEEDOR"), eq(7L), contains("CALIDAD"));
+    }
+
+    @Test
+    void fallaAlEliminarIncidenciaInexistente() {
+        when(incidents.findById(7L)).thenReturn(Optional.empty());
+
+        assertThrows(ResourceNotFoundException.class, () -> service().eliminar(7L));
+        verify(incidents, never()).delete(any());
+    }
 }

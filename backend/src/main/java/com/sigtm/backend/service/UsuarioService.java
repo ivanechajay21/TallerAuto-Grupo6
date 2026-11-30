@@ -410,6 +410,67 @@ public class UsuarioService {
         return obtenerPerfil(guardado.getId());
     }
 
+    /**
+     * Da de baja lógica una cuenta de usuario sin borrar sus datos.
+     *
+     * <p>La baja solo marca la cuenta como inactiva ({@code active = false}), conserva
+     * la fila y todas sus relaciones, e invalida las sesiones vigentes incrementando
+     * la versión del token. Es idempotente: si la cuenta ya está inactiva se devuelve
+     * su perfil sin modificar nada.</p>
+     *
+     * <p>Reglas de seguridad:</p>
+     * <ul>
+     *   <li>Nadie puede darse de baja a sí mismo (400).</li>
+     *   <li>Solo un administrador puede dar de baja a otro administrador; un usuario
+     *       sin rol administrador recibe 400.</li>
+     *   <li>No se puede dar de baja al último administrador activo del sistema (400).</li>
+     * </ul>
+     *
+     * <p>La baja efectiva se registra en la auditoría con la acción {@code DELETE}
+     * sobre la entidad {@code USUARIO} y el nombre de usuario afectado.</p>
+     *
+     * @param id            identificador del usuario a dar de baja
+     * @param currentUserId identificador del usuario que ejecuta la baja; puede ser {@code null}
+     * @return el perfil del usuario, ya inactivo o sin cambios si la baja era idempotente
+     * @throws ResourceNotFoundException si el usuario no existe
+     * @throws IllegalArgumentException  si la baja infringe alguna regla de seguridad
+     */
+    @Transactional
+    public Map<String, Object> eliminarLogico(Long id, Long currentUserId) {
+        Usuario usuario = usuarioRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Usuario no encontrado"));
+
+        if (id.equals(currentUserId)) {
+            throw new IllegalArgumentException("No puedes eliminar tu propia cuenta");
+        }
+        if (esRolAdministrador(usuario.getRole()) && !esAdministrador(currentUserId)) {
+            throw new IllegalArgumentException("Solo un administrador puede dar de baja a otro administrador");
+        }
+        if (Boolean.TRUE.equals(usuario.getActive())
+                && esRolAdministrador(usuario.getRole())
+                && administradoresActivos() <= 1) {
+            throw new IllegalArgumentException("No se puede dar de baja al último administrador activo del sistema");
+        }
+
+        // Baja idempotente: si ya está inactiva no se altera ni se audita de nuevo.
+        if (!Boolean.TRUE.equals(usuario.getActive())) {
+            return aPerfil(usuario);
+        }
+
+        usuario.setActive(false);
+        usuario.setTokenVersion(usuario.getTokenVersion() + 1);
+        Usuario guardado = usuarioRepository.save(usuario);
+        auditoriaService.registrar("DELETE", "USUARIO", guardado.getId(),
+                "Baja lógica del usuario " + guardado.getUsername());
+        return aPerfil(guardado);
+    }
+
+    private long administradoresActivos() {
+        return usuarioRepository.findByRole_Name("ROLE_ADMIN").stream()
+                .filter(administrador -> Boolean.TRUE.equals(administrador.getActive()))
+                .count();
+    }
+
     private boolean esAdministrador(Long userId) {
         if (userId == null) {
             return false;

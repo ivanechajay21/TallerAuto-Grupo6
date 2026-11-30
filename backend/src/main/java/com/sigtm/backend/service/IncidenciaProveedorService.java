@@ -7,4 +7,14 @@ import com.sigtm.backend.exception.ResourceNotFoundException; import com.sigtm.b
  @Transactional(readOnly=true) public List<IncidenciaProveedor> abiertas(){return incidents.findByStatusOrderByPriorityDescReportedAtAsc("ABIERTA");}
  @Transactional(readOnly=true) public List<ComprasResponses.IncidenciaProveedorResponse> abiertasDto(){return abiertas().stream().map(ComprasResponses.IncidenciaProveedorResponse::from).toList();}
  @Transactional public ComprasResponses.IncidenciaProveedorResponse crearDto(Long supplierId,Long orderId,IncidenciaProveedor data){return ComprasResponses.IncidenciaProveedorResponse.from(crear(supplierId,orderId,data));}
- @Transactional public ComprasResponses.IncidenciaProveedorResponse resolverDto(Long id,String resolution){return ComprasResponses.IncidenciaProveedorResponse.from(resolver(id,resolution));}}
+ @Transactional public ComprasResponses.IncidenciaProveedorResponse resolverDto(Long id,String resolution){return ComprasResponses.IncidenciaProveedorResponse.from(resolver(id,resolution));}
+ /**
+  * Elimina físicamente una incidencia de proveedor.
+  *
+  * <p>La incidencia no tiene dependientes, por lo que el borrado es seguro; si
+  * no existe se responde 404. La acción queda auditada como {@code DELETE}.</p>
+  *
+  * @param id identificador de la incidencia
+  * @throws ResourceNotFoundException si la incidencia no existe
+  */
+ @Transactional public void eliminar(Long id){IncidenciaProveedor i=incidents.findById(id).orElseThrow(()->new ResourceNotFoundException("Incidencia no encontrada"));String detalle="Incidencia "+i.getCategory()+" eliminada";incidents.delete(i);audit.registrar("DELETE","INCIDENCIA_PROVEEDOR",id,detalle);}}

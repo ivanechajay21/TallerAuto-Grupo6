@@ -1,4 +1,4 @@
-﻿import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   Search,
@@ -40,6 +40,10 @@ import EncabezadoModulo from '../componentes/interfaz/EncabezadoModulo';
 import { CampoFormulario, SeccionFormulario, estiloCampo } from '../componentes/interfaz/Formulario';
 import Modal from '../componentes/interfaz/Modal';
 import Pagination from '../componentes/interfaz/Paginacion';
+import ResponsiveTable from '../componentes/interfaz/TablaAdaptable';
+import type { ResponsiveColumn } from '../componentes/interfaz/TablaAdaptable';
+import SelectorVista from '../componentes/interfaz/SelectorVista';
+import type { ModoVista } from '../componentes/interfaz/SelectorVista';
 import TarjetaMetrica from '../componentes/interfaz/TarjetaMetrica';
 
 const PHOTO_LABELS: Record<string, string> = {
@@ -84,10 +88,10 @@ function HistoryItemRow({ item }: { item: VehicleHistoryItem }) {
         {item.description}
         {item.mechanicName && <span className="ml-2 text-xs text-slate-400 dark:text-slate-500">· {item.mechanicName}</span>}
       </span>
-      <span className="text-xs text-slate-500 dark:text-slate-400">
-        <span className="font-medium text-slate-700 dark:text-slate-200">{formatCurrency(item.subtotal)}</span>
+      <span className="text-xs tabular-nums text-slate-500 dark:text-slate-400">
+        <span className="font-medium tabular-nums text-slate-700 dark:text-slate-200">{formatCurrency(item.subtotal)}</span>
         {item.quantity > 1 && (
-          <span className="ml-1">
+          <span className="ml-1 tabular-nums">
             · {item.quantity} × {formatCurrency(item.price)}
           </span>
         )}
@@ -157,6 +161,7 @@ export default function Vehicles() {
   const [search, setSearch] = useState(params.get('q') || '');
   const [statusFilter, setStatusFilter] = useState<VehicleStatusFilter>('TODOS');
   const [page, setPage] = useState(1);
+  const [vista, setVista] = useState<ModoVista>('tarjetas');
   const [totalPages, setTotalPages] = useState(1);
   const [totalElements, setTotalElements] = useState(0);
   const [summary, setSummary] = useState<VehicleSummary>(EMPTY_SUMMARY);
@@ -413,6 +418,98 @@ export default function Vehicles() {
     document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
+  const vehicleColumns: ResponsiveColumn<Vehicle>[] = [
+    {
+      key: 'vehicle',
+      header: 'Vehículo',
+      render: (v) => (
+        <div className="min-w-0">
+          <p className="font-mono text-sm font-bold text-slate-800 dark:text-slate-100">{v.plate}</p>
+          <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">
+            {v.brand} {v.model} · {v.year}
+          </p>
+        </div>
+      ),
+    },
+    {
+      key: 'customer',
+      header: 'Cliente',
+      render: (v) => (
+        <div className="min-w-0">
+          <p className="truncate text-xs font-semibold text-slate-700 dark:text-slate-200">
+            {v.customer?.firstName} {v.customer?.lastName}
+          </p>
+          <p className="truncate text-[11px] text-slate-400">{v.customer?.documentNumber}</p>
+        </div>
+      ),
+    },
+    {
+      key: 'mileage',
+      header: 'Kilometraje',
+      render: (v) => (
+        <span className="text-xs tabular-nums text-slate-600 dark:text-slate-300">
+          {v.currentMileage != null ? `${v.currentMileage.toLocaleString('es-PE')} km` : '—'}
+        </span>
+      ),
+    },
+    {
+      key: 'status',
+      header: 'Estado',
+      render: (v) => (
+        <span
+          className={cn(
+            'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold',
+            v.active
+              ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300'
+              : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
+          )}
+        >
+          {v.active ? 'Activo' : 'Inactivo'}
+        </span>
+      ),
+    },
+    {
+      key: 'actions',
+      header: '',
+      render: (v) => (
+        <div className="flex justify-end gap-1">
+          <button
+            type="button"
+            onClick={() => void openHistory(v)}
+            className="rounded-lg border border-slate-200 p-1.5 text-slate-500 transition hover:bg-blue-50 hover:text-blue-600 dark:border-slate-700 dark:hover:bg-blue-500/10 dark:hover:text-blue-300"
+            title="Ver historial"
+            aria-label={`Historial ${v.plate}`}
+          >
+            <Wrench size={14} />
+          </button>
+          {canEdit && (
+            <button
+              type="button"
+              onClick={() => openEdit(v)}
+              className="rounded-lg border border-slate-200 p-1.5 text-slate-500 transition hover:bg-blue-50 hover:text-blue-600 dark:border-slate-700 dark:hover:bg-blue-500/10 dark:hover:text-blue-300"
+              title="Editar vehículo"
+              aria-label={`Editar ${v.plate}`}
+            >
+              <Pencil size={14} />
+            </button>
+          )}
+          {hasPermission('VEHICULOS:ELIMINAR') && (
+            <button
+              type="button"
+              onClick={() => setConfirmDelete(v)}
+              disabled={deletingId === v.id}
+              className="rounded-lg border border-slate-200 p-1.5 text-slate-500 transition hover:bg-red-50 hover:text-red-600 disabled:opacity-40 dark:border-slate-700 dark:hover:bg-red-500/10 dark:hover:text-red-300"
+              title="Desactivar vehículo"
+              aria-label={`Desactivar ${v.plate}`}
+            >
+              <Trash2 size={14} />
+            </button>
+          )}
+        </div>
+      ),
+    },
+  ];
+
   return (
     <div className="space-y-6">
       <EncabezadoModulo
@@ -429,7 +526,7 @@ export default function Vehicles() {
           </button>
         ) : undefined}
         meta={(
-          <span className="rounded-full bg-blue-50 px-2.5 py-1 text-[10px] font-semibold text-blue-700 dark:bg-blue-500/15 dark:text-blue-300">
+          <span className="rounded-full bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-blue-700 dark:bg-blue-500/15 dark:text-blue-300">
             {stats.total} vehículo(s)
           </span>
         )}
@@ -466,8 +563,9 @@ export default function Vehicles() {
                   setSearch(e.target.value);
                   setPage(1);
                 }}
-                className="block w-full rounded-xl border border-slate-300 py-2.5 pl-10 pr-10 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20 dark:border-slate-600 dark:bg-slate-900 dark:text-white dark:placeholder:text-slate-500"
+                className={cn(estiloCampo, 'pl-10 pr-10')}
                 placeholder="Buscar por placa, marca o cliente..."
+                aria-label="Buscar vehículos"
               />
               {search && (
                 <button
@@ -506,9 +604,10 @@ export default function Vehicles() {
                   {status === 'TODOS' ? 'Todos' : status === 'ACTIVOS' ? 'Activos' : 'Inactivos'}
                 </button>
               ))}
-              <span className="ml-1 text-sm font-medium text-slate-500 dark:text-slate-400">
+              <span className="ml-1 text-sm font-medium tabular-nums text-slate-500 dark:text-slate-400">
                 {totalElements} vehículos
               </span>
+              <SelectorVista vista={vista} onChange={setVista} />
             </div>
           </div>
         </div>
@@ -519,6 +618,19 @@ export default function Vehicles() {
               <div key={i} className="h-56 animate-pulse rounded-2xl bg-slate-100 dark:bg-slate-800" />
             ))}
           </div>
+        ) : vista === 'tabla' ? (
+          <ResponsiveTable
+            columns={vehicleColumns}
+            rows={vehicles}
+            keyField={(v) => v.id || v.plate}
+            emptyMessage={
+              loading
+                ? 'Cargando vehículos...'
+                : 'No se encontraron vehículos con los filtros seleccionados.'
+            }
+            pageSize={0}
+            itemLabel="vehículos"
+          />
         ) : (
           <div className="grid grid-cols-1 gap-5 bg-slate-50/60 p-4 dark:bg-slate-800/30 md:grid-cols-2 lg:grid-cols-3 sm:p-5">
             {vehicles.map((v) => {
@@ -531,16 +643,16 @@ export default function Vehicles() {
               return (
                 <article
                   key={v.id}
-                  className="group relative overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition-all hover:-translate-y-0.5 hover:border-indigo-200 hover:shadow-md dark:border-slate-700 dark:bg-slate-900 dark:hover:border-indigo-500/40"
+                  className="group relative overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition-all hover:-translate-y-0.5 hover:border-blue-200 hover:shadow-md dark:border-slate-700 dark:bg-slate-900 dark:hover:border-blue-500/40"
                 >
-                  <div className={cn('h-1.5', v.active ? 'bg-gradient-to-r from-indigo-500 to-blue-500' : 'bg-slate-300 dark:bg-slate-700')} />
+                  <div className={cn('h-1.5', v.active ? 'bg-gradient-to-r from-blue-500 to-blue-500' : 'bg-slate-300 dark:bg-slate-700')} />
                   <div className="p-4 sm:p-5">
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex min-w-0 items-center gap-3">
                         <div className={cn(
                           'flex h-11 w-11 shrink-0 items-center justify-center rounded-xl',
                           v.active
-                            ? 'bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300'
+                            ? 'bg-blue-50 text-blue-600 dark:bg-blue-500/15 dark:text-blue-300'
                             : 'bg-slate-100 text-slate-400 dark:bg-slate-800 dark:text-slate-500'
                         )}>
                           <Car size={22} />
@@ -551,7 +663,7 @@ export default function Vehicles() {
                               {v.plate}
                             </h3>
                             {v.code && (
-                              <span className="rounded bg-slate-100 px-1.5 py-px font-mono text-[10px] font-semibold text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                              <span className="rounded bg-slate-100 px-1.5 py-px font-mono text-[11px] font-semibold text-slate-500 dark:bg-slate-800 dark:text-slate-400">
                                 {v.code}
                               </span>
                             )}
@@ -565,7 +677,7 @@ export default function Vehicles() {
                         </div>
                       </div>
                       <span className={cn(
-                        'inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ring-1 ring-inset',
+                        'inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ring-inset',
                         v.active
                           ? 'bg-emerald-50 text-emerald-700 ring-emerald-600/20 dark:bg-emerald-500/15 dark:text-emerald-300'
                           : 'bg-red-50 text-red-700 ring-red-600/20 dark:bg-red-500/15 dark:text-red-300'
@@ -576,11 +688,11 @@ export default function Vehicles() {
                     </div>
 
                     <div className="mt-4 flex items-center gap-2.5 rounded-xl bg-slate-50 px-3 py-2.5 dark:bg-slate-800/60">
-                      <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-blue-50 text-[10px] font-bold text-blue-600 dark:bg-blue-500/15 dark:text-blue-300">
+                      <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-blue-50 text-[11px] font-bold text-blue-600 dark:bg-blue-500/15 dark:text-blue-300">
                         {ownerInitials}
                       </div>
                       <div className="min-w-0">
-                        <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500">Propietario</p>
+                        <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500">Propietario</p>
                         <p className="truncate text-sm font-medium text-slate-700 dark:text-slate-200">{ownerName}</p>
                       </div>
                     </div>
@@ -588,7 +700,7 @@ export default function Vehicles() {
                     <div className="mt-3 grid grid-cols-3 divide-x divide-slate-100 rounded-xl border border-slate-100 text-center dark:divide-slate-800 dark:border-slate-800">
                       <div className="px-1 py-2">
                         <Gauge size={14} className="mx-auto mb-1 text-slate-400" />
-                        <p className="truncate text-xs font-semibold text-slate-700 dark:text-slate-200">
+                        <p className="truncate text-xs font-semibold tabular-nums text-slate-700 dark:text-slate-200">
                           {v.currentMileage != null ? `${v.currentMileage.toLocaleString('es-ES')} km` : 'Sin dato'}
                         </p>
                         <p className="text-[11px] uppercase tracking-wide text-slate-400">Kilometraje</p>
@@ -714,8 +826,8 @@ export default function Vehicles() {
                 ].map((item) => (
                   <div key={item.label} className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-700 dark:bg-slate-800/40">
                     <item.icon size={15} className="text-blue-500" />
-                    <p className="mt-2 truncate text-sm font-bold text-slate-900 dark:text-white">{item.value}</p>
-                    <p className="text-[10px] uppercase tracking-wide text-slate-400 dark:text-slate-500">{item.label}</p>
+                    <p className="mt-2 truncate text-sm font-bold tabular-nums text-slate-900 dark:text-white">{item.value}</p>
+                    <p className="text-[11px] uppercase tracking-wide text-slate-400 dark:text-slate-500">{item.label}</p>
                   </div>
                 ))}
               </div>
@@ -742,7 +854,7 @@ export default function Vehicles() {
                     {label}
                   </button>
                 ))}
-                <span className="ml-auto text-xs font-medium text-slate-400 dark:text-slate-500">
+                <span className="ml-auto text-xs font-medium tabular-nums text-slate-400 dark:text-slate-500">
                   {visibleHistory.length} {visibleHistory.length === 1 ? 'visita' : 'visitas'}
                 </span>
               </div>
@@ -752,7 +864,7 @@ export default function Vehicles() {
                   No hay visitas de este tipo.
                 </p>
               ) : (
-                <div className="relative ml-2 mt-4 border-l-2 border-indigo-200 pl-5 dark:border-indigo-500/30" data-testid="vehicle-timeline">
+                <div className="relative ml-2 mt-4 border-l-2 border-blue-200 pl-5 dark:border-blue-500/30" data-testid="vehicle-timeline">
                   {visibleHistory.map((visit) => {
                     const key = `${visit.type}-${visit.id}`;
                     const open = expandedVisits[key] ?? false;
@@ -762,7 +874,7 @@ export default function Vehicles() {
                         <span
                           className={cn(
                             'absolute -left-[27px] top-4 flex h-3.5 w-3.5 items-center justify-center rounded-full ring-4 ring-white dark:ring-slate-900',
-                            isReception ? 'bg-blue-500' : 'bg-violet-500'
+                            isReception ? 'bg-blue-500' : 'bg-blue-500'
                           )}
                         />
                         <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-900">
@@ -776,15 +888,15 @@ export default function Vehicles() {
                               <div className="flex flex-wrap items-center gap-2">
                                 <span className="text-sm font-bold text-slate-900 dark:text-white">{formatHistoryDate(visit.date)}</span>
                                 <span className={cn(
-                                  'rounded-full px-2 py-0.5 text-[10px] font-semibold',
+                                  'rounded-full px-2 py-0.5 text-[11px] font-semibold',
                                   isReception
                                     ? 'bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300'
-                                    : 'bg-violet-50 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300'
+                                    : 'bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300'
                                 )}>
                                   {isReception ? 'Recepción' : 'Orden de trabajo'}
                                 </span>
                                 {visit.priority && (
-                                  <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:bg-amber-500/15 dark:text-amber-300">
+                                  <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700 dark:bg-amber-500/15 dark:text-amber-300">
                                     {visit.priority}
                                   </span>
                                 )}
@@ -794,11 +906,11 @@ export default function Vehicles() {
                                 {visit.date ? ` · ${formatHistoryTime(visit.date)}` : ''}
                                 {visit.status ? ` · ${STATUS_LABELS[visit.status] || visit.status}` : ''}
                               </p>
-                              <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400">
+                              <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
                                 {visit.mileage != null && <span className="flex items-center gap-1"><Gauge size={11} /> {visit.mileage.toLocaleString('es-ES')} km</span>}
                                 {visit.fuelLevel && <span className="flex items-center gap-1"><Fuel size={11} /> {visit.fuelLevel}</span>}
                                 {visit.services.length > 0 && <span className="flex items-center gap-1"><Wrench size={11} /> {visit.services.length} servicios</span>}
-                                {visit.total > 0 && <span className="font-semibold text-slate-700 dark:text-slate-200">{formatCurrency(visit.total)}</span>}
+                                {visit.total > 0 && <span className="font-semibold tabular-nums text-slate-700 dark:text-slate-200">{formatCurrency(visit.total)}</span>}
                               </div>
                             </div>
                             <span className="mt-1 shrink-0 rounded-lg bg-slate-100 p-1.5 text-slate-500 dark:bg-slate-800 dark:text-slate-400">
@@ -816,27 +928,27 @@ export default function Vehicles() {
 
                               {visit.symptoms && (
                                 <p className="mt-3 rounded-lg bg-slate-50 px-3 py-2 text-sm italic text-slate-600 dark:bg-slate-800/60 dark:text-slate-300">
-                                  “{visit.symptoms}â€
+                                  “{visit.symptoms}”
                                 </p>
                               )}
 
                               {visit.diagnosis && (
                                 <div className="mt-3">
-                                  <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500">Diagnóstico</p>
+                                  <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500">Diagnóstico</p>
                                   <p className="text-sm text-slate-600 dark:text-slate-300">{visit.diagnosis}</p>
                                 </div>
                               )}
 
                               {visit.observations && (
                                 <div className="mt-3">
-                                  <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500">Observaciones</p>
+                                  <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500">Observaciones</p>
                                   <p className="text-sm text-slate-600 dark:text-slate-300">{visit.observations}</p>
                                 </div>
                               )}
 
                               {visit.services.length > 0 && (
                                 <div className="mt-3">
-                                  <p className="mb-1 flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500">
+                                  <p className="mb-1 flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500">
                                     <Wrench size={11} /> Servicios realizados
                                   </p>
                                   <ul className="space-y-1">
@@ -847,7 +959,7 @@ export default function Vehicles() {
 
                               {visit.parts.length > 0 && (
                                 <div className="mt-3">
-                                  <p className="mb-1 flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500">
+                                  <p className="mb-1 flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500">
                                     <Boxes size={11} /> Repuestos utilizados
                                   </p>
                                   <ul className="space-y-1">
@@ -861,14 +973,14 @@ export default function Vehicles() {
                                   <span className="flex items-center gap-1.5 font-semibold text-blue-700 dark:text-blue-300">
                                     <Wallet size={14} /> Costo total
                                   </span>
-                                  <span className="font-bold text-blue-800 dark:text-blue-200">{formatCurrency(visit.total)}</span>
+                                  <span className="font-bold tabular-nums text-blue-800 dark:text-blue-200">{formatCurrency(visit.total)}</span>
                                 </div>
                               )}
 
                               {visit.photos.length > 0 && (
                                 <div className="mt-3">
-                                  <p className="mb-1.5 flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500">
-                                    <Camera size={11} /> Fotografías ({visit.photos.length})
+                                  <p className="mb-1.5 flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500">
+                                    <Camera size={11} /> Fotografías (<span className="tabular-nums">{visit.photos.length}</span>)
                                   </p>
                                   <div className="grid grid-cols-4 gap-2 sm:grid-cols-6">
                                     {visit.photos.map((p) => (
@@ -937,14 +1049,14 @@ export default function Vehicles() {
             <div className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm dark:border-slate-800 dark:bg-slate-900">
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500">
+                  <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500">
                     Progreso del registro
                   </p>
-                  <p className="mt-0.5 text-sm font-bold text-slate-800 dark:text-slate-100">{progreso}% completado</p>
+                  <p className="mt-0.5 text-sm font-bold tabular-nums text-slate-800 dark:text-slate-100">{progreso}% completado</p>
                 </div>
                 <span
                   className={cn(
-                    'rounded-full px-2.5 py-1 text-[10px] font-bold',
+                    'rounded-full px-2.5 py-1 text-[11px] font-bold tabular-nums',
                     progreso === 100
                       ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300'
                       : 'bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300'
@@ -957,7 +1069,7 @@ export default function Vehicles() {
               </div>
               <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
                 <div
-                  className="h-full rounded-full bg-gradient-to-r from-blue-500 via-indigo-500 to-violet-500 transition-all duration-500"
+                  className="h-full rounded-full bg-gradient-to-r from-blue-500 via-blue-500 to-blue-500 transition-all duration-500"
                   style={{ width: `${progreso}%` }}
                 />
               </div>
@@ -968,7 +1080,7 @@ export default function Vehicles() {
                     type="button"
                     onClick={() => irAPaso(paso.id)}
                     className={cn(
-                      'inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-semibold transition',
+                      'inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition',
                       paso.complete
                         ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-300'
                         : 'border-slate-200 bg-slate-50 text-slate-500 hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-400 dark:hover:border-blue-500/30 dark:hover:bg-blue-500/10 dark:hover:text-blue-300'
@@ -1009,7 +1121,7 @@ export default function Vehicles() {
                     Cliente responsable del vehículo
                   </p>
                 </div>
-                <span className="ml-auto shrink-0 rounded-full bg-white px-2 py-0.5 text-[10px] font-semibold text-blue-600 ring-1 ring-blue-100 dark:bg-slate-900 dark:text-blue-300 dark:ring-blue-500/20">
+                <span className="ml-auto shrink-0 rounded-full bg-white px-2 py-0.5 text-[11px] font-semibold text-blue-600 ring-1 ring-blue-100 dark:bg-slate-900 dark:text-blue-300 dark:ring-blue-500/20">
                   Obligatorio
                 </span>
               </div>
@@ -1053,7 +1165,9 @@ export default function Vehicles() {
                       }}
                       onFocus={() => setCustOpen(true)}
                       placeholder="Busca por nombre, DNI o teléfono..."
-                      className="block w-full rounded-xl border border-slate-300 bg-white py-2.5 pl-10 pr-10 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 dark:border-slate-600 dark:bg-slate-900 dark:text-white dark:placeholder:text-slate-500"
+                      className={cn(estiloCampo, 'pl-10 pr-10')}
+                      aria-label="Buscar propietario"
+                      aria-describedby="vehicle-owner-hint"
                     />
                     {custSearch && (
                       <button
@@ -1073,10 +1187,10 @@ export default function Vehicles() {
                   {(custOpen || custSearch.trim().length > 0) && (
                     <div className="mt-2 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-900">
                       <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/80 px-3.5 py-2 dark:border-slate-700/60 dark:bg-slate-800/40">
-                        <span className="text-[10px] font-bold uppercase tracking-wide text-slate-400 dark:text-slate-500">
+                        <span className="text-[11px] font-bold uppercase tracking-wide text-slate-400 dark:text-slate-500">
                           Resultados
                         </span>
-                        <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-500 ring-1 ring-slate-200 dark:bg-slate-900 dark:text-slate-400 dark:ring-slate-700">
+                        <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-500 ring-1 ring-slate-200 dark:bg-slate-900 dark:text-slate-400 dark:ring-slate-700">
                           {filteredCustomers.length}
                         </span>
                       </div>
@@ -1135,8 +1249,8 @@ export default function Vehicles() {
                     </div>
                   )}
 
-                  <p className="mt-2 flex items-center gap-1.5 text-xs text-amber-700 dark:text-amber-300">
-                    <UserCheck size={14} />
+                  <p id="vehicle-owner-hint" role="status" className="mt-2 flex items-center gap-1.5 text-xs text-amber-700 dark:text-amber-300">
+                    <UserCheck size={14} aria-hidden="true" />
                     Selecciona el propietario para habilitar el registro.
                   </p>
                 </div>
@@ -1151,9 +1265,12 @@ export default function Vehicles() {
               >
                 <CampoFormulario label="Placa" required>
                   <input
+                    id="vehicle-plate"
+                    name="plate"
                     type="text"
                     required
                     maxLength={12}
+                    autoComplete="off"
                     value={form.plate}
                     onChange={(e) => setForm((f) => ({ ...f, plate: e.target.value.toUpperCase() }))}
                     placeholder="ABC-123"
@@ -1162,8 +1279,11 @@ export default function Vehicles() {
                 </CampoFormulario>
                 <CampoFormulario label="VIN" hint="Número de chasis (opcional).">
                   <input
+                    id="vehicle-vin"
+                    name="vin"
                     type="text"
                     maxLength={17}
+                    autoComplete="off"
                     value={form.vin}
                     onChange={(e) => setForm((f) => ({ ...f, vin: e.target.value.toUpperCase() }))}
                     placeholder="Número de chasis"
@@ -1181,6 +1301,8 @@ export default function Vehicles() {
               >
                 <CampoFormulario label="Marca" required>
                   <input
+                    id="vehicle-brand"
+                    name="brand"
                     type="text"
                     required
                     value={form.brand}
@@ -1191,6 +1313,8 @@ export default function Vehicles() {
                 </CampoFormulario>
                 <CampoFormulario label="Modelo" required>
                   <input
+                    id="vehicle-model"
+                    name="model"
                     type="text"
                     required
                     value={form.model}
@@ -1201,10 +1325,13 @@ export default function Vehicles() {
                 </CampoFormulario>
                 <CampoFormulario label="Año" required>
                   <input
+                    id="vehicle-year"
+                    name="year"
                     type="number"
                     required
                     min={1980}
                     max={2100}
+                    inputMode="numeric"
                     value={form.year}
                     onChange={(e) => setForm((f) => ({ ...f, year: e.target.value }))}
                     placeholder="2024"
@@ -1213,6 +1340,8 @@ export default function Vehicles() {
                 </CampoFormulario>
                 <CampoFormulario label="Color">
                   <input
+                    id="vehicle-color"
+                    name="color"
                     type="text"
                     value={form.color}
                     onChange={(e) => setForm((f) => ({ ...f, color: e.target.value }))}
@@ -1231,6 +1360,8 @@ export default function Vehicles() {
               >
                 <CampoFormulario label="Tipo de vehículo">
                   <select
+                    id="vehicle-type"
+                    name="vehicleType"
                     value={form.vehicleType}
                     onChange={(e) => setForm((f) => ({ ...f, vehicleType: e.target.value }))}
                     className={estiloCampo}
@@ -1242,6 +1373,8 @@ export default function Vehicles() {
                 </CampoFormulario>
                 <CampoFormulario label="Combustible">
                   <select
+                    id="vehicle-fuel"
+                    name="fuelType"
                     value={form.fuelType}
                     onChange={(e) => setForm((f) => ({ ...f, fuelType: e.target.value }))}
                     className={estiloCampo}
@@ -1253,6 +1386,8 @@ export default function Vehicles() {
                 </CampoFormulario>
                 <CampoFormulario label="Transmisión">
                   <select
+                    id="vehicle-transmission"
+                    name="transmission"
                     value={form.transmission}
                     onChange={(e) => setForm((f) => ({ ...f, transmission: e.target.value }))}
                     className={estiloCampo}
@@ -1264,8 +1399,11 @@ export default function Vehicles() {
                 </CampoFormulario>
                 <CampoFormulario label="Kilometraje actual (km)">
                   <input
+                    id="vehicle-mileage"
+                    name="currentMileage"
                     type="number"
                     min={0}
+                    inputMode="numeric"
                     value={form.currentMileage}
                     onChange={(e) => setForm((f) => ({ ...f, currentMileage: e.target.value }))}
                     placeholder="0"
@@ -1284,6 +1422,8 @@ export default function Vehicles() {
               >
                 <CampoFormulario label="Notas" hint={`${form.observations.length}/500 caracteres`}>
                   <textarea
+                    id="vehicle-observations"
+                    name="observations"
                     rows={3}
                     maxLength={500}
                     value={form.observations}

@@ -207,4 +207,25 @@ public class UsuarioController {
             @RequestParam boolean active) {
         return ResponseEntity.ok(usuarioService.setActive(id, active, idUsuarioActual()));
     }
+
+    /**
+     * Da de baja lógica un usuario sin borrar sus datos.
+     *
+     * <p>Exige {@code USUARIOS:CAMBIAR_ESTADO}. La cuenta queda inactiva pero se
+     * conserva la fila y sus relaciones, por lo que puede reactivarse después. La
+     * operación es idempotente, prohíbe la autobaja, impide que un no administrador
+     * dé de baja a un administrador y bloquea la baja del último administrador
+     * activo; cada baja efectiva queda auditada. Un identificador inexistente
+     * produce 404.</p>
+     *
+     * @param id identificador del usuario a dar de baja
+     * @return el usuario con su estado actualizado (200)
+     * @throws com.sigtm.backend.exception.ResourceNotFoundException si el usuario no existe
+     * @throws IllegalArgumentException si la baja infringe alguna regla de seguridad (400)
+     */
+    @DeleteMapping("/{id}")
+    @PreAuthorize("hasAuthority('USUARIOS:CAMBIAR_ESTADO')")
+    public ResponseEntity<Map<String, Object>> eliminarLogico(@PathVariable Long id) {
+        return ResponseEntity.ok(usuarioService.eliminarLogico(id, idUsuarioActual()));
+    }
 }

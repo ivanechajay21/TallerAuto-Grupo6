@@ -5,6 +5,7 @@ import com.sigtm.backend.security.services.UserDetailsImpl;
 import com.sigtm.backend.service.NotificacionService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
@@ -15,11 +16,13 @@ import java.util.Map;
 /**
  * Endpoints de las notificaciones del usuario autenticado.
  *
- * <p>No exigen permiso de módulo: cada operación trabaja siempre sobre las
- * notificaciones del usuario en sesión, de modo que basta con un token válido.</p>
+ * <p>Exigen el permiso {@code NOTIFICACIONES:VER}; además, cada operación trabaja
+ * siempre sobre las notificaciones del usuario en sesión, de modo que un usuario
+ * nunca puede leer ni modificar las notificaciones de otro.</p>
  */
 @RestController
 @RequestMapping("/api/notificaciones")
+@PreAuthorize("hasAuthority('NOTIFICACIONES:VER')")
 @RequiredArgsConstructor
 public class NotificacionController {
 
@@ -36,8 +39,8 @@ public class NotificacionController {
     /**
      * Lista las notificaciones del usuario autenticado.
      *
-     * <p>Solo requiere sesión válida. Devuelve las notificaciones del usuario en
-     * sesión, de la más reciente a la más antigua.</p>
+     * <p>Requiere el permiso {@code NOTIFICACIONES:VER}. Devuelve las notificaciones del
+     * usuario en sesión, de la más reciente a la más antigua.</p>
      *
      * @return la lista de notificaciones del usuario (200)
      */
@@ -49,7 +52,7 @@ public class NotificacionController {
     /**
      * Cuenta las notificaciones no leídas del usuario autenticado.
      *
-     * <p>Solo requiere sesión válida. Alimenta el indicador de la campana.</p>
+     * <p>Requiere el permiso {@code NOTIFICACIONES:VER}. Alimenta el indicador de la campana.</p>
      *
      * @return un mapa con la clave {@code count} y el número de no leídas (200)
      */
@@ -61,9 +64,9 @@ public class NotificacionController {
     /**
      * Marca como leída una notificación.
      *
-     * <p>Solo requiere sesión válida y la notificación debe pertenecer al usuario en
-     * sesión. Un identificador inexistente se traduce en 400 con el mensaje de
-     * recurso no encontrado.</p>
+     * <p>Requiere el permiso {@code NOTIFICACIONES:VER} y la notificación debe pertenecer
+     * al usuario en sesión. Un identificador inexistente se traduce en 400 con el mensaje
+     * de recurso no encontrado.</p>
      *
      * @param id identificador de la notificación
      * @return la notificación marcada como leída (200)
@@ -76,7 +79,7 @@ public class NotificacionController {
     /**
      * Marca como leídas todas las notificaciones del usuario autenticado.
      *
-     * <p>Solo requiere sesión válida.</p>
+     * <p>Requiere el permiso {@code NOTIFICACIONES:VER}.</p>
      *
      * @return un mapa con el mensaje de confirmación (200)
      */

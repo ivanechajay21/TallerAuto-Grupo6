@@ -182,7 +182,7 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
         {/* Botón flotante estilizado en el borde para alternar colapso / expansión */}
         <button
           onClick={onToggleCollapse}
-          className="group absolute -right-3.5 top-5 z-50 hidden h-7.5 w-7.5 items-center justify-center rounded-full border border-slate-300 bg-gradient-to-b from-white to-slate-100 text-slate-500 shadow-md ring-2 ring-slate-200 transition-all duration-300 hover:scale-110 hover:from-blue-600 hover:to-indigo-600 hover:text-white hover:ring-blue-300 hover:shadow-lg hover:shadow-blue-600/30 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 active:scale-95 dark:border-slate-700/90 dark:from-slate-800 dark:via-slate-850 dark:to-slate-900 dark:text-slate-300 dark:shadow-black/40 dark:ring-slate-950 dark:hover:from-blue-600 dark:hover:to-indigo-600 dark:hover:ring-blue-400 lg:flex cursor-pointer"
+          className="group absolute -right-3.5 top-5 z-50 hidden h-7.5 w-7.5 items-center justify-center rounded-full border border-slate-300 bg-gradient-to-b from-white to-slate-100 text-slate-500 shadow-md ring-2 ring-slate-200 transition-all duration-300 hover:scale-110 hover:from-blue-600 hover:to-blue-600 hover:text-white hover:ring-blue-300 hover:shadow-lg hover:shadow-blue-600/30 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 active:scale-95 dark:border-slate-700/90 dark:from-slate-800 dark:via-slate-850 dark:to-slate-900 dark:text-slate-300 dark:shadow-black/40 dark:ring-slate-950 dark:hover:from-blue-600 dark:hover:to-blue-600 dark:hover:ring-blue-400 lg:flex cursor-pointer"
           aria-label={collapsed ? 'Expandir menú lateral' : 'Contraer menú lateral'}
           title={collapsed ? 'Expandir menú lateral' : 'Contraer menú lateral'}
         >
@@ -202,7 +202,7 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
         {/* Marca / Cabecera Sidebar */}
         <div
           className={cn(
-            'relative flex h-16 shrink-0 items-center border-b border-white/10 bg-gradient-to-r from-blue-600 to-indigo-600 transition-all duration-300',
+            'relative flex h-16 shrink-0 items-center border-b border-white/10 bg-gradient-to-r from-blue-600 to-blue-500 transition-all duration-300',
             collapsed ? 'justify-center px-0' : 'gap-3 px-4'
           )}
         >
@@ -228,7 +228,7 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
               <p className="truncate text-base font-bold leading-tight tracking-tight text-white">
                 {shop?.tallerNombre?.trim() || 'SIGTM'}
               </p>
-              <p className="truncate text-[10px] font-medium uppercase tracking-widest text-blue-100/80">
+              <p className="truncate text-[11px] font-medium uppercase tracking-widest text-blue-100/80">
                 Taller Mecánico
               </p>
             </div>
@@ -256,7 +256,7 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
             <div key={group.label} className={cn(gi > 0 && 'mt-5')}>
               <p
                 className={cn(
-                  'px-5 pb-2 text-[10px] font-semibold uppercase tracking-widest text-slate-400 dark:text-slate-500',
+                  'px-5 pb-2 text-[11px] font-semibold uppercase tracking-widest text-slate-400 dark:text-slate-500',
                   collapsed && 'lg:hidden'
                 )}
               >
@@ -284,7 +284,7 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
                             'group relative flex items-center rounded-xl px-3 py-2.5 text-sm font-medium transition-all duration-200',
                             collapsed && 'lg:justify-center lg:px-0',
                             isActive
-                              ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-lg shadow-blue-900/40'
+                              ? 'bg-gradient-to-r from-blue-600 to-blue-500 text-white shadow-lg shadow-blue-900/40'
                               : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/70 dark:hover:text-white'
                           )
                         }
@@ -328,7 +328,7 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
                           'group relative flex w-full items-center rounded-xl px-3 py-2.5 text-sm font-medium transition-all duration-200',
                           collapsed && 'lg:justify-center lg:px-0',
                           parentActive
-                            ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-lg shadow-blue-900/40'
+                            ? 'bg-gradient-to-r from-blue-600 to-blue-500 text-white shadow-lg shadow-blue-900/40'
                             : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/70 dark:hover:text-white'
                         )}
                       >
@@ -420,7 +420,7 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapse }: 
               />
             ) : (
               <div
-                className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-blue-500 to-indigo-600 text-sm font-bold text-white', collapsed && 'lg:h-9 lg:w-9 lg:text-xs')}
+                className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-blue-500 to-blue-600 text-sm font-bold text-white', collapsed && 'lg:h-9 lg:w-9 lg:text-xs')}
                 title={collapsed ? undefined : userTipLabel}
                 onMouseEnter={(e) => showTip(e.currentTarget, userTipLabel)}
                 onMouseLeave={hideTip}

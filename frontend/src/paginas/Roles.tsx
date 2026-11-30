@@ -1,4 +1,4 @@
-﻿import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ShieldCheck,
   UserCog,
@@ -28,7 +28,6 @@ import ConfirmDialog from '../componentes/interfaz/DialogoConfirmacion';
 import EncabezadoModulo from '../componentes/interfaz/EncabezadoModulo';
 import { CampoFormulario, estiloCampo } from '../componentes/interfaz/Formulario';
 import Modal from '../componentes/interfaz/Modal';
-import { getCurrentUser } from '../servicios/autenticacionServicio';
 
 const ACTION_LABELS: Record<string, string> = {
   VER: 'Ver',
@@ -85,7 +84,14 @@ const isLockedRole = (name: string) => name === 'ROLE_ADMIN';
 
 // Permisos que el rol Administrador no puede perder (si los quita, deja de poder
 // administrar el sistema). El backend los re-inserta en todo guardado del rol ADMIN.
-const ADMIN_PROTECTED = new Set(['ROLES:VER', 'ROLES:ASIGNAR', 'USUARIOS:VER']);
+const ADMIN_PROTECTED = new Set([
+  'ROLES:VER',
+  'ROLES:CREAR',
+  'ROLES:EDITAR',
+  'ROLES:ELIMINAR',
+  'ROLES:ASIGNAR',
+  'USUARIOS:VER',
+]);
 
 const isProtectedCode = (roleName: string, code: string) =>
   isLockedRole(roleName) && ADMIN_PROTECTED.has(code);
@@ -107,13 +113,14 @@ function RoleModal({
   onSave,
 }: {
   open: boolean;
-  initial: { id: number; name: string; description: string } | null;
+  initial: { id: number; name: string; description: string; system: boolean } | null;
   onClose: () => void;
   onSave: (name: string, description: string) => Promise<void>;
 }) {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [saving, setSaving] = useState(false);
+  const isSystemRole = Boolean(initial?.system);
 
   useEffect(() => {
     if (open) {
@@ -165,14 +172,25 @@ function RoleModal({
         }}
         className="space-y-4"
       >
-        <CampoFormulario label="Nombre" required hint="Ejemplo: ROLE_SUPERVISOR">
+        <CampoFormulario
+          label="Nombre"
+          required
+          hint={isSystemRole ? 'El nombre de un rol del sistema no se puede modificar' : 'Ejemplo: ROLE_SUPERVISOR'}
+        >
           <input
             value={name}
             onChange={(e) => setName(e.target.value)}
             required
+            disabled={isSystemRole}
             placeholder="ROLE_SUPERVISOR"
-            className={estiloCampo}
+            className={`${estiloCampo} disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500 dark:disabled:bg-slate-800 dark:disabled:text-slate-400`}
           />
+          {isSystemRole && (
+            <p className="mt-1.5 text-xs text-amber-600 dark:text-amber-400">
+              Es un rol del sistema: solo puedes cambiar su descripción. El nombre se conserva
+              para no romper las referencias internas de la aplicación.
+            </p>
+          )}
         </CampoFormulario>
         <CampoFormulario label="Descripción">
           <textarea
@@ -190,8 +208,11 @@ function RoleModal({
 
 export default function Roles() {
   const toast = useToast();
-  const isAdmin = getCurrentUser()?.roleName === 'ROLE_ADMIN';
-  const { refresh: refreshPermissions } = usePermissions();
+  const { hasPermission, refresh: refreshPermissions } = usePermissions();
+  const canCreate = hasPermission('ROLES:CREAR');
+  const canEdit = hasPermission('ROLES:EDITAR');
+  const canDelete = hasPermission('ROLES:ELIMINAR');
+  const canAssign = hasPermission('ROLES:ASIGNAR');
   const [roles, setRoles] = useState<Role[]>([]);
   const [permissions, setPermissions] = useState<Permission[]>([]);
   const [selectedRoleId, setSelectedRoleId] = useState<number | null>(null);
@@ -201,7 +222,7 @@ export default function Roles() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
-  const [editingRole, setEditingRole] = useState<{ id: number; name: string; description: string } | null>(null);
+  const [editingRole, setEditingRole] = useState<{ id: number; name: string; description: string; system: boolean } | null>(null);
   const [roleToDelete, setRoleToDelete] = useState<Role | null>(null);
   const [deletingRole, setDeletingRole] = useState(false);
 
@@ -267,7 +288,7 @@ export default function Roles() {
   const totalPermissions = permissions.length;
 
   const toggle = (code: string) => {
-    if (!selectedRole || !isAdmin) return;
+    if (!selectedRole || !canAssign) return;
     // Permisos críticos del rol Administrador: no se pueden quitar desde la UI.
     if (isProtectedCode(selectedRole.name, code)) return;
     setSelected((prev) => {
@@ -279,7 +300,7 @@ export default function Roles() {
   };
 
   const toggleModule = (_module: string, codes: string[]) => {
-    if (!selectedRole || !isAdmin) return;
+    if (!selectedRole || !canAssign) return;
     // El toggle de módulo solo actúa sobre permisos no protegidos (rol ADMIN).
     const togglable = codes.filter((c) => !isProtectedCode(selectedRole.name, c));
     if (togglable.length === 0) return;
@@ -292,7 +313,7 @@ export default function Roles() {
   };
 
   const handleSave = async () => {
-    if (!selectedRole) return;
+    if (!selectedRole || !canAssign) return;
     setSaving(true);
     try {
       const updated = await setRolePermissions(selectedRole.id, Array.from(selected));
@@ -362,13 +383,13 @@ export default function Roles() {
           <>
             <button
               onClick={handleSave}
-              disabled={!selectedRole || saving || !isAdmin}
+              disabled={!selectedRole || saving || !canAssign}
               className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
             >
               {saving ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />}
               Guardar permisos
             </button>
-            {isAdmin && (
+            {canCreate && (
               <button
                 onClick={() => {
                   setEditingRole(null);
@@ -382,7 +403,7 @@ export default function Roles() {
           </>
         )}
         meta={(
-          <span className="rounded-full bg-blue-50 px-2.5 py-1 text-[10px] font-semibold text-blue-700 dark:bg-blue-500/15 dark:text-blue-300">
+          <span className="rounded-full bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-blue-700 dark:bg-blue-500/15 dark:text-blue-300">
             {roles.length} rol(es)
           </span>
         )}
@@ -391,15 +412,15 @@ export default function Roles() {
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {[
           { label: 'Roles configurados', value: roles.length, icon: ShieldCheck, tone: 'bg-blue-50 text-blue-600 dark:bg-blue-500/15 dark:text-blue-300' },
-          { label: 'Módulos del sistema', value: moduleCount, icon: Layers3, tone: 'bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300' },
+          { label: 'Módulos del sistema', value: moduleCount, icon: Layers3, tone: 'bg-blue-50 text-blue-600 dark:bg-blue-500/15 dark:text-blue-300' },
           { label: 'Permisos disponibles', value: totalPermissions, icon: CheckSquare, tone: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-300' },
-          { label: 'Seleccionados ahora', value: selected.size, icon: Users, tone: 'bg-violet-50 text-violet-600 dark:bg-violet-500/15 dark:text-violet-300' },
+          { label: 'Seleccionados ahora', value: selected.size, icon: Users, tone: 'bg-blue-50 text-blue-600 dark:bg-blue-500/15 dark:text-blue-300' },
         ].map((card) => (
           <div key={card.label} className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm dark:border-slate-700 dark:bg-slate-900 sm:p-4">
             <div className={cn('flex h-8 w-8 items-center justify-center rounded-xl sm:h-9 sm:w-9', card.tone)}>
               <card.icon size={17} />
             </div>
-            <p className="mt-2 text-lg font-bold text-slate-900 dark:text-white sm:mt-3 sm:text-xl">{card.value}</p>
+            <p className="mt-2 text-lg font-bold tabular-nums text-slate-900 dark:text-white sm:mt-3 sm:text-xl">{card.value}</p>
             <p className="truncate text-xs text-slate-500 dark:text-slate-400">{card.label}</p>
           </div>
         ))}
@@ -411,7 +432,7 @@ export default function Roles() {
           <div className="flex items-center gap-2 border-b border-slate-100 px-4 py-3 dark:border-slate-800">
             <ShieldCheck size={16} className="text-blue-500" />
             <p className="text-sm font-bold text-slate-900 dark:text-white">Roles</p>
-            <span className="ml-auto rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+            <span className="ml-auto rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-slate-500 dark:bg-slate-800 dark:text-slate-400">
               {roles.length}
             </span>
           </div>
@@ -431,7 +452,7 @@ export default function Roles() {
                 className={cn(
                   'group flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-left transition focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900',
                   selectedRoleId === role.id
-                    ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-lg shadow-blue-900/20'
+                    ? 'bg-gradient-to-r from-blue-600 to-blue-500 text-white shadow-lg shadow-blue-900/20'
                     : 'text-slate-700 hover:bg-slate-50 dark:text-slate-300 dark:hover:bg-slate-800'
                 )}
               >
@@ -459,44 +480,56 @@ export default function Roles() {
                   </span>
                   <span
                     className={cn(
-                      'mt-0.5 flex items-center gap-1 text-[11px]',
+                      'mt-0.5 flex items-center gap-1 text-[11px] tabular-nums',
                       selectedRoleId === role.id ? 'text-blue-100/80' : 'text-slate-400'
                     )}
                   >
                     <Users size={11} /> {role.usersCount} usuario(s)
                   </span>
                 </span>
-                {!role.system && isAdmin && (
+                {(canEdit || (!role.system && canDelete)) && (
                   <span className="flex flex-col gap-0.5 opacity-100 transition sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setEditingRole({ id: role.id, name: role.name, description: role.description ?? '' });
-                        setModalOpen(true);
-                      }}
-                      className="rounded p-1 text-slate-400 hover:bg-slate-200/60 hover:text-blue-600 dark:hover:bg-slate-700"
-                      aria-label="Editar rol"
-                    >
-                      <Pencil size={13} />
-                    </button>
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setRoleToDelete(role);
-                      }}
-                      className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-500 dark:hover:bg-red-500/10"
-                      aria-label="Eliminar rol"
-                    >
-                      <Trash2 size={13} />
-                    </button>
+                    {canEdit && (
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setEditingRole({
+                            id: role.id,
+                            name: role.name,
+                            description: role.description ?? '',
+                            system: Boolean(role.system),
+                          });
+                          setModalOpen(true);
+                        }}
+                        className="rounded p-1 text-slate-400 hover:bg-slate-200/60 hover:text-blue-600 dark:hover:bg-slate-700"
+                        aria-label="Editar rol"
+                      >
+                        <Pencil size={13} />
+                      </button>
+                    )}
+                    {!role.system && canDelete && (
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setRoleToDelete(role);
+                        }}
+                        className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-500 dark:hover:bg-red-500/10"
+                        aria-label="Eliminar rol"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    )}
                   </span>
                 )}
               </div>
             ))}
             {roles.length === 0 && (
-              <div className="rounded-xl border border-dashed border-slate-200 px-3 py-10 text-center dark:border-slate-700">
-                <UserCog size={24} className="mx-auto text-slate-300 dark:text-slate-600" />
-                <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">No hay roles registrados.</p>
+              <div className="flex flex-col items-center rounded-xl border border-dashed border-slate-200 px-3 py-10 text-center dark:border-slate-700">
+                <span className="mb-2 flex h-10 w-10 items-center justify-center rounded-full bg-slate-100 text-slate-400 dark:bg-slate-800 dark:text-slate-500">
+                  <UserCog size={20} />
+                </span>
+                <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">No hay roles registrados.</p>
+                <p className="mt-1 text-[11px] leading-relaxed text-slate-400 dark:text-slate-500">Crea un rol para asignarle permisos del sistema.</p>
               </div>
             )}
           </div>
@@ -555,13 +588,13 @@ export default function Roles() {
             </div>
             {selected && (
               <div>
-                <div className="flex items-center justify-between text-[10px] font-medium text-slate-400 dark:text-slate-500">
+                <div className="flex items-center justify-between text-[11px] font-medium tabular-nums text-slate-400 dark:text-slate-500">
                   <span>Progreso de permisos del rol</span>
                   <span>{Math.round((selected.size / Math.max(permissions.length, 1)) * 100)}%</span>
                 </div>
                 <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
                   <div
-                    className="h-full rounded-full bg-gradient-to-r from-blue-500 to-indigo-500 transition-all"
+                    className="h-full rounded-full bg-gradient-to-r from-blue-500 to-blue-500 transition-all"
                     style={{ width: `${Math.round((selected.size / Math.max(permissions.length, 1)) * 100)}%` }}
                   />
                 </div>
@@ -575,7 +608,13 @@ export default function Roles() {
           </div>
 
           {!selectedRole ? (
-            <p className="px-5 py-16 text-center text-sm text-slate-400">Selecciona un rol para ver sus permisos.</p>
+            <div className="m-4 flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50/50 px-5 py-16 text-center dark:border-slate-700 dark:bg-slate-800/20">
+              <span className="mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-white text-slate-400 shadow-sm dark:bg-slate-900 dark:text-slate-500">
+                <UserCog size={22} />
+              </span>
+              <p className="text-sm font-semibold text-slate-600 dark:text-slate-300">Selecciona un rol para ver sus permisos.</p>
+              <p className="mt-1 text-[11px] leading-relaxed text-slate-400 dark:text-slate-500">Elige un rol de la lista para revisar y ajustar sus acciones.</p>
+            </div>
           ) : (
             <div className="max-h-[62vh] space-y-3 overflow-y-auto p-4">
               {visibleMatrix.map((mod) => {
@@ -620,7 +659,7 @@ export default function Roles() {
                       <span className="flex-1 text-sm font-semibold text-slate-800 dark:text-slate-100">
                         {MODULE_LABELS[mod.module] ?? mod.module}
                       </span>
-                      <span className="text-[11px] font-medium text-slate-400">
+                      <span className="text-[11px] font-medium tabular-nums text-slate-400">
                         {allCodes.filter((c) => selected.has(c)).length}/{allCodes.length}
                       </span>
                       <ChevronDown
@@ -633,7 +672,7 @@ export default function Roles() {
                       <div className="divide-y divide-slate-100 dark:divide-slate-800">
                         {mod.groups.map((group) => (
                           <div key={group.submodule} className="flex flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
-                            <span className="w-40 shrink-0 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                            <span className="w-40 shrink-0 text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500 dark:text-slate-400">
                               {group.submodule}
                             </span>
                             <div className="flex flex-wrap gap-x-5 gap-y-2">
@@ -644,7 +683,7 @@ export default function Roles() {
                                   <button
                                     key={a.code}
                                     onClick={() => toggle(a.code)}
-                                    disabled={protectedCode || !isAdmin}
+                                    disabled={protectedCode || !canAssign}
                                     title={
                                       protectedCode
                                         ? 'Permiso protegido: necesario para administrar el sistema'
@@ -685,10 +724,15 @@ export default function Roles() {
                 );
               })}
               {visibleMatrix.length === 0 && (
-                <div className="rounded-xl border border-dashed border-slate-200 py-12 text-center dark:border-slate-700">
-                  <Search size={24} className="mx-auto mb-2 text-slate-300 dark:text-slate-600" />
+                <div className="flex flex-col items-center rounded-xl border border-dashed border-slate-200 px-5 py-12 text-center dark:border-slate-700">
+                  <span className="mb-2 flex h-11 w-11 items-center justify-center rounded-full bg-slate-100 text-slate-400 dark:bg-slate-800 dark:text-slate-500">
+                    <Search size={22} />
+                  </span>
                   <p className="text-sm font-medium text-slate-500 dark:text-slate-400">
-                    No hay módulos que coincidan con “{moduleQuery}â€.
+                    No hay módulos que coincidan con “{moduleQuery}”.
+                  </p>
+                  <p className="mt-1 text-[11px] leading-relaxed text-slate-400 dark:text-slate-500">
+                    Prueba con otro nombre de módulo o permiso.
                   </p>
                   <button
                     type="button"

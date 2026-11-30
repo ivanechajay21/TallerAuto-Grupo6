@@ -65,11 +65,15 @@ type CustomerForm = typeof EMPTY_FORM;
 type CustomerPayload = Omit<Customer, 'id' | 'code' | 'registrationDate'>;
 type FieldName = keyof CustomerForm;
 
-function FieldError({ error }: { error?: string }) {
+function FieldError({ error, id }: { error?: string; id?: string }) {
   if (!error) return null;
   return (
-    <p className="mt-1 flex items-center gap-1 text-xs font-medium text-red-600 dark:text-red-400" role="alert">
-      <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+    <p
+      id={id}
+      className="mt-1 flex items-center gap-1 text-xs font-medium text-red-600 dark:text-red-400"
+      role="alert"
+    >
+      <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
       {error}
     </p>
   );
@@ -302,7 +306,7 @@ export default function Customers() {
       header: 'Cliente',
       render: (c) => (
         <div className="flex items-center">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-blue-500 to-indigo-600 text-sm font-bold text-white shadow-sm">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-blue-500 to-blue-600 text-sm font-bold text-white shadow-sm">
             {initials(c)}
           </div>
           <div className="ml-4">
@@ -454,6 +458,10 @@ export default function Customers() {
       'resize-none',
       error && 'border-red-400 bg-red-50/40 focus:border-red-500 focus:ring-red-500/20 dark:border-red-500/50 dark:bg-red-500/10'
     );
+  const errorProps = (field: FieldName) =>
+    errors[field]
+      ? { 'aria-invalid': true as const, 'aria-describedby': `field-${field}-error` }
+      : {};
 
   const statCards = [
     {
@@ -503,7 +511,7 @@ export default function Customers() {
           </button>
         ) : undefined}
         meta={(
-          <span className="rounded-full bg-blue-50 px-2.5 py-1 text-[10px] font-semibold text-blue-700 dark:bg-blue-500/15 dark:text-blue-300">
+          <span className="rounded-full bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-blue-700 dark:bg-blue-500/15 dark:text-blue-300">
             {stats.total} cliente(s)
           </span>
         )}
@@ -540,8 +548,9 @@ export default function Customers() {
                   setSearch(e.target.value);
                   setPage(1);
                 }}
-                className="block w-full rounded-xl border border-slate-300 py-2.5 pl-10 pr-10 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20 dark:border-slate-600 dark:bg-slate-900 dark:text-white dark:placeholder:text-slate-500"
+                className={cn(estiloCampo, 'pl-10 pr-10')}
                 placeholder="Buscar por nombre, documento, teléfono o correo..."
+                aria-label="Buscar clientes"
               />
               {search && (
                 <button
@@ -577,7 +586,7 @@ export default function Customers() {
                   {status === 'TODOS' ? 'Todos' : status === 'ACTIVOS' ? 'Activos' : 'Inactivos'}
                 </button>
               ))}
-              <span className="ml-1 text-sm font-medium text-slate-500 dark:text-slate-400">
+              <span className="ml-1 text-sm font-medium tabular-nums text-slate-500 dark:text-slate-400">
                 {totalElements} {totalElements === 1 ? 'cliente' : 'clientes'}
               </span>
               <div className="ml-auto flex rounded-xl border border-slate-200 p-0.5 dark:border-slate-700">
@@ -651,7 +660,7 @@ export default function Customers() {
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex min-w-0 items-center gap-3">
-                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-blue-500 to-indigo-600 text-sm font-bold text-white shadow-sm">
+                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-blue-500 to-blue-600 text-sm font-bold text-white shadow-sm">
                         {initials(c)}
                       </div>
                       <div className="min-w-0">
@@ -663,7 +672,7 @@ export default function Customers() {
                         </p>
                       </div>
                     </div>
-                    <span className={cn('inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ring-1 ring-inset', statusStyles(c.active))}>
+                    <span className={cn('inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ring-inset', statusStyles(c.active))}>
                       <span className={cn('h-1.5 w-1.5 rounded-full', c.active ? 'bg-emerald-500' : 'bg-red-500')} />
                       {c.active ? 'Activo' : 'Inactivo'}
                     </span>
@@ -776,7 +785,7 @@ export default function Customers() {
             </>
           }
         >
-          <form id="customer-form" onSubmit={handleSubmit} noValidate className="space-y-5">
+          <form id="customer-form" onSubmit={handleSubmit} noValidate className="space-y-4">
             <div className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4 dark:border-slate-700 dark:bg-slate-800/30">
               <div className="flex items-center justify-between gap-3">
                 <div>
@@ -788,17 +797,17 @@ export default function Customers() {
                   </p>
                 </div>
                 <div className="text-right">
-                  <p className="text-lg font-bold text-blue-600 dark:text-blue-400">
+                  <p className="text-lg font-bold tabular-nums text-blue-600 dark:text-blue-400">
                     {Math.round(
                       ([formData.documentNumber, formData.firstName, formData.lastName, formData.phone, formData.email].filter(Boolean).length / 5) * 100
                     )}%
                   </p>
-                  <p className="text-[10px] uppercase tracking-wide text-slate-400">Completado</p>
+                  <p className="text-[11px] uppercase tracking-wide text-slate-400">Completado</p>
                 </div>
               </div>
               <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
                 <div
-                  className="h-full rounded-full bg-gradient-to-r from-blue-500 to-indigo-500 transition-all"
+                  className="h-full rounded-full bg-gradient-to-r from-blue-500 to-blue-500 transition-all"
                   style={{
                     width: `${Math.round(
                       ([formData.documentNumber, formData.firstName, formData.lastName, formData.phone, formData.email].filter(Boolean).length / 5) * 100
@@ -813,25 +822,33 @@ export default function Customers() {
               description="Documento, nombres y apellidos del cliente."
               icon={IdCard}
             >
-              <CampoFormulario label="DNI / RUC" required className="sm:col-span-2">
+              <CampoFormulario
+                label="DNI / RUC"
+                required
+                className="sm:col-span-2"
+                hint={editing ? 'El documento no se puede modificar al editar el cliente.' : '8 dígitos para DNI o 11 dígitos para RUC.'}
+              >
                 <div className="relative">
                   <div className="pointer-events-none absolute inset-y-0 left-0 flex w-10 items-center justify-center">
                     <CreditCard className={cn('h-4 w-4', errors.documentNumber ? 'text-red-400' : 'text-slate-400 dark:text-slate-500')} aria-hidden="true" />
                   </div>
                   <input
                     id="field-documentNumber"
+                    name="documentNumber"
                     type="text"
                     inputMode="numeric"
                     maxLength={11}
                     disabled={!!editing}
+                    required
                     value={formData.documentNumber}
                     onChange={(e) => handleFieldChange('documentNumber', e.target.value)}
                     onBlur={() => handleFieldBlur('documentNumber')}
                     placeholder="Ej. 45678912 (DNI) o 20123456789 (RUC)"
                     className={inputClass(errors.documentNumber)}
+                    {...errorProps('documentNumber')}
                   />
                 </div>
-                <FieldError error={errors.documentNumber} />
+                <FieldError error={errors.documentNumber} id="field-documentNumber-error" />
               </CampoFormulario>
               <CampoFormulario label="Nombres" required>
                 <div className="relative">
@@ -840,16 +857,20 @@ export default function Customers() {
                   </div>
                   <input
                     id="field-firstName"
+                    name="firstName"
                     type="text"
                     maxLength={100}
+                    required
+                    autoComplete="given-name"
                     value={formData.firstName}
                     onChange={(e) => handleFieldChange('firstName', e.target.value)}
                     onBlur={() => handleFieldBlur('firstName')}
                     placeholder="Ej. María Fernanda"
                     className={inputClass(errors.firstName)}
+                    {...errorProps('firstName')}
                   />
                 </div>
-                <FieldError error={errors.firstName} />
+                <FieldError error={errors.firstName} id="field-firstName-error" />
               </CampoFormulario>
               <CampoFormulario label="Apellidos" required>
                 <div className="relative">
@@ -858,16 +879,20 @@ export default function Customers() {
                   </div>
                   <input
                     id="field-lastName"
+                    name="lastName"
                     type="text"
                     maxLength={100}
+                    required
+                    autoComplete="family-name"
                     value={formData.lastName}
                     onChange={(e) => handleFieldChange('lastName', e.target.value)}
                     onBlur={() => handleFieldBlur('lastName')}
                     placeholder="Ej. González Pérez"
                     className={inputClass(errors.lastName)}
+                    {...errorProps('lastName')}
                   />
                 </div>
-                <FieldError error={errors.lastName} />
+                <FieldError error={errors.lastName} id="field-lastName-error" />
               </CampoFormulario>
             </SeccionFormulario>
 
@@ -883,16 +908,19 @@ export default function Customers() {
                   </div>
                   <input
                     id="field-phone"
+                    name="phone"
                     type="tel"
                     maxLength={15}
+                    autoComplete="tel"
                     value={formData.phone}
                     onChange={(e) => handleFieldChange('phone', e.target.value)}
                     onBlur={() => handleFieldBlur('phone')}
                     placeholder="Ej. 987 654 321"
                     className={inputClass(errors.phone)}
+                    {...errorProps('phone')}
                   />
                 </div>
-                <FieldError error={errors.phone} />
+                <FieldError error={errors.phone} id="field-phone-error" />
               </CampoFormulario>
               <CampoFormulario label="WhatsApp">
                 <div className="relative">
@@ -901,6 +929,7 @@ export default function Customers() {
                   </div>
                   <input
                     id="field-whatsapp"
+                    name="whatsapp"
                     type="tel"
                     maxLength={15}
                     value={formData.whatsapp}
@@ -908,9 +937,10 @@ export default function Customers() {
                     onBlur={() => handleFieldBlur('whatsapp')}
                     placeholder="Ej. 987 654 321"
                     className={inputClass(errors.whatsapp)}
+                    {...errorProps('whatsapp')}
                   />
                 </div>
-                <FieldError error={errors.whatsapp} />
+                <FieldError error={errors.whatsapp} id="field-whatsapp-error" />
               </CampoFormulario>
               <CampoFormulario label="Correo electrónico">
                 <div className="relative">
@@ -919,16 +949,19 @@ export default function Customers() {
                   </div>
                   <input
                     id="field-email"
+                    name="email"
                     type="email"
                     maxLength={150}
+                    autoComplete="email"
                     value={formData.email}
                     onChange={(e) => handleFieldChange('email', e.target.value)}
                     onBlur={() => handleFieldBlur('email')}
                     placeholder="Ej. cliente@correo.com"
                     className={inputClass(errors.email)}
+                    {...errorProps('email')}
                   />
                 </div>
-                <FieldError error={errors.email} />
+                <FieldError error={errors.email} id="field-email-error" />
               </CampoFormulario>
               <CampoFormulario label="Dirección">
                 <div className="relative">
@@ -937,16 +970,19 @@ export default function Customers() {
                   </div>
                   <input
                     id="field-address"
+                    name="address"
                     type="text"
                     maxLength={255}
+                    autoComplete="street-address"
                     value={formData.address}
                     onChange={(e) => handleFieldChange('address', e.target.value)}
                     onBlur={() => handleFieldBlur('address')}
                     placeholder="Ej. Av. Los Olivos 123, Lima"
                     className={inputClass(errors.address)}
+                    {...errorProps('address')}
                   />
                 </div>
-                <FieldError error={errors.address} />
+                <FieldError error={errors.address} id="field-address-error" />
               </CampoFormulario>
             </SeccionFormulario>
 
@@ -958,6 +994,8 @@ export default function Customers() {
             >
               <CampoFormulario label="Observaciones">
                 <textarea
+                  id="field-observations"
+                  name="observations"
                   rows={3}
                   maxLength={500}
                   value={formData.observations}

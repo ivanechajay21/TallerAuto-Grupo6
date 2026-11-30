@@ -48,9 +48,30 @@ public interface OrdenTrabajoRepository extends JpaRepository<OrdenTrabajo, Long
      */
     List<OrdenTrabajo> findByStatus(String status);
 
+    /**
+     * Comprueba si una cita ya originó una orden de trabajo.
+     *
+     * @param appointmentId identificador de la cita
+     * @return {@code true} si ya existe una orden vinculada a la cita
+     */
+    boolean existsByAppointmentId(Long appointmentId);
+
     long countByStatus(String status);
 
-    long countByStatusNot(String status);
+    /**
+     * Cuenta las órdenes cuyo estado está entre los indicados.
+     *
+     * @param statuses estados a contar, por ejemplo {@code FINALIZADO} y {@code ANULADA}
+     * @return número de órdenes en esos estados
+     */
+    long countByStatusIn(List<String> statuses);
 
-    long countByStatusNotAndPriorityIgnoreCase(String status, String priority);
+    /**
+     * Cuenta las órdenes urgentes que no están en los estados indicados.
+     *
+     * @param statuses estados excluidos del conteo
+     * @param priority prioridad buscada, sin distinguir mayúsculas
+     * @return número de órdenes urgentes activas
+     */
+    long countByStatusNotInAndPriorityIgnoreCase(List<String> statuses, String priority);
 }

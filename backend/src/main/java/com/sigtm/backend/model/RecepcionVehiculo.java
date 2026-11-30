@@ -73,7 +73,7 @@ public class RecepcionVehiculo extends Auditable {
     private String observations;
 
     @Column(name = "estado", nullable = false, length = 20)
-    private String status = "RECIBIDO"; // RECIBIDO, CON_ORDEN, ENTREGADO
+    private String status = "RECIBIDO"; // RECIBIDO, CON_ORDEN, ENTREGADO, ANULADA
 
     @OneToMany(mappedBy = "reception", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<DanoInspeccion> damages = new ArrayList<>();

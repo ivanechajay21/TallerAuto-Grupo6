@@ -177,7 +177,9 @@ public class ClienteService {
         cliente.setWhatsapp(detallesCliente.getWhatsapp());
         cliente.setEmail(detallesCliente.getEmail());
         cliente.setAddress(detallesCliente.getAddress());
-        cliente.setActive(detallesCliente.getActive());
+        if (detallesCliente.getActive() != null) {
+            cliente.setActive(detallesCliente.getActive());
+        }
         cliente.setObservations(detallesCliente.getObservations());
         Cliente guardado = clienteRepository.save(cliente);
         auditoriaService.registrar("UPDATE", "CLIENTE", guardado.getId(),

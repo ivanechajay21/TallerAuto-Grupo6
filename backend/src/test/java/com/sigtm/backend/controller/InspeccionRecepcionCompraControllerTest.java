@@ -1,6 +1,7 @@
 package com.sigtm.backend.controller;
 
 import com.sigtm.backend.dto.ComprasResponses;
+import com.sigtm.backend.exception.ResourceNotFoundException;
 import com.sigtm.backend.service.InspeccionRecepcionCompraService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -19,12 +20,15 @@ import java.util.List;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(controllers = InspeccionRecepcionCompraController.class)
@@ -89,5 +93,76 @@ class InspeccionRecepcionCompraControllerTest {
                 .andExpect(status().isForbidden());
 
         verify(service, never()).registrarDto(eq(5L), eq(7L), any());
+    }
+
+    @Test
+    @DisplayName("PUT /api/recepciones/{id}/inspecciones/{inspeccion} actualiza la inspección")
+    @WithMockUser(authorities = "COMPRAS:RECEPCIONAR")
+    void actualizar_ok() throws Exception {
+        when(service.actualizarDto(eq(5L), eq(9L), any()))
+                .thenReturn(mock(ComprasResponses.InspeccionRecepcionCompraResponse.class));
+
+        mockMvc.perform(put("/api/recepciones/5/inspecciones/9")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(INSPECCION))
+                .andExpect(status().isOk());
+
+        verify(service).actualizarDto(eq(5L), eq(9L), any());
+    }
+
+    @Test
+    @DisplayName("PUT inspección sin COMPRAS:RECEPCIONAR devuelve 403")
+    @WithMockUser(authorities = "COMPRAS:VER")
+    void actualizar_sinPermiso_403() throws Exception {
+        mockMvc.perform(put("/api/recepciones/5/inspecciones/9")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(INSPECCION))
+                .andExpect(status().isForbidden());
+
+        verify(service, never()).actualizarDto(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("PUT inspección inexistente devuelve 404")
+    @WithMockUser(authorities = "COMPRAS:RECEPCIONAR")
+    void actualizar_inexistente_404() throws Exception {
+        when(service.actualizarDto(eq(5L), eq(99L), any()))
+                .thenThrow(new ResourceNotFoundException("Inspección no encontrada"));
+
+        mockMvc.perform(put("/api/recepciones/5/inspecciones/99")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(INSPECCION))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    @DisplayName("DELETE /api/recepciones/{id}/inspecciones/{inspeccion} devuelve 204")
+    @WithMockUser(authorities = "COMPRAS:RECEPCIONAR")
+    void eliminar_ok() throws Exception {
+        mockMvc.perform(delete("/api/recepciones/5/inspecciones/9"))
+                .andExpect(status().isNoContent());
+
+        verify(service).eliminar(5L, 9L);
+    }
+
+    @Test
+    @DisplayName("DELETE inspección sin COMPRAS:RECEPCIONAR devuelve 403")
+    @WithMockUser(authorities = "COMPRAS:VER")
+    void eliminar_sinPermiso_403() throws Exception {
+        mockMvc.perform(delete("/api/recepciones/5/inspecciones/9"))
+                .andExpect(status().isForbidden());
+
+        verify(service, never()).eliminar(any(), any());
+    }
+
+    @Test
+    @DisplayName("DELETE inspección inexistente devuelve 404")
+    @WithMockUser(authorities = "COMPRAS:RECEPCIONAR")
+    void eliminar_inexistente_404() throws Exception {
+        doThrow(new ResourceNotFoundException("Inspección no encontrada"))
+                .when(service).eliminar(5L, 99L);
+
+        mockMvc.perform(delete("/api/recepciones/5/inspecciones/99"))
+                .andExpect(status().isNotFound());
     }
 }

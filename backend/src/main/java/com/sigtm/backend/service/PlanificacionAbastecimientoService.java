@@ -1,8 +1,10 @@
 package com.sigtm.backend.service;
 
+import com.sigtm.backend.dto.ActualizarPlanCompraRequest;
 import com.sigtm.backend.dto.ComprasResponses;
 import com.sigtm.backend.dto.CrearPlanCompraRequest;
 import com.sigtm.backend.dto.RegistrarPronosticoDemandaRequest;
+import com.sigtm.backend.exception.BusinessConflictException;
 import com.sigtm.backend.exception.ResourceNotFoundException;
 import com.sigtm.backend.model.*;
 import com.sigtm.backend.repository.*;
@@ -60,6 +62,27 @@ public class PlanificacionAbastecimientoService {
         return listarPronosticos(period).stream().map(ComprasResponses.PronosticoDemandaResponse::from).toList();
     }
 
+    /**
+     * Elimina físicamente un pronóstico de demanda.
+     *
+     * <p>{@link PronosticoDemanda} no tiene columna {@code active}, por lo que
+     * la baja es definitiva. Un plan ya generado conserva sus líneas y no se
+     * ve afectado por el borrado del pronóstico que le dio origen.</p>
+     *
+     * @param id identificador del pronóstico
+     * @throws ResourceNotFoundException si el pronóstico no existe
+     */
+    @Transactional
+    public void eliminarPronostico(Long id) {
+        PronosticoDemanda forecast = forecasts.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Pronóstico de demanda no encontrado"));
+        String period = forecast.getPeriod();
+        Long productId = forecast.getProduct() == null ? null : forecast.getProduct().getId();
+        forecasts.delete(forecast);
+        audit.registrar("DELETE", "PRONOSTICO_DEMANDA", id,
+                "Pronóstico " + period + (productId == null ? "" : " del producto " + productId) + " eliminado");
+    }
+
     /** Genera un borrador calculando demanda prevista + seguridad - stock disponible. */
     @Transactional
     public PlanCompra generarDesdePronosticos(String period, String notes) {
@@ -99,6 +122,114 @@ public class PlanificacionAbastecimientoService {
     @Transactional
     public ComprasResponses.PlanCompraResponse crearPlanDto(CrearPlanCompraRequest request) {
         return ComprasResponses.PlanCompraResponse.from(crearPlan(request));
+    }
+
+    /**
+     * Actualiza el período, las notas y las líneas de un plan en borrador.
+     *
+     * <p>Las líneas se reemplazan por completo: se eliminan mediante
+     * {@code orphanRemoval} y se vuelven a crear con el stock actual del producto.
+     * El pronóstico original se conserva cuando la línea mantiene el mismo
+     * producto, de modo que la planificación no pierda contexto. El estado no
+     * cambia (sigue en {@code BORRADOR}), por lo que el plan continúa disponible
+     * para convertirse en solicitud.</p>
+     *
+     * @param id      identificador del plan
+     * @param request nuevos datos del plan
+     * @return el plan persistido con sus líneas recalculadas
+     * @throws IllegalArgumentException si el plan no está en borrador, repite un
+     *                                  producto o incluye un producto inactivo
+     */
+    @Transactional
+    public PlanCompra actualizarPlan(Long id, ActualizarPlanCompraRequest request) {
+        PlanCompra plan = plan(id);
+        if (!"BORRADOR".equals(plan.getStatus())) {
+            throw new IllegalArgumentException("Solo se puede editar un plan en estado BORRADOR; el plan "
+                    + plan.getCode() + " está en estado " + plan.getStatus());
+        }
+        validarPeriodo(request.period());
+        if (request.items() == null || request.items().isEmpty()) {
+            throw new IllegalArgumentException("El plan debe incluir al menos una línea");
+        }
+
+        Map<Long, DetallePlanCompra> anteriores = new HashMap<>();
+        for (DetallePlanCompra line : plan.getItems()) {
+            anteriores.put(line.getProduct().getId(), line);
+        }
+
+        List<DetallePlanCompra> nuevasLineas = new ArrayList<>();
+        Set<Long> ids = new HashSet<>();
+        for (ActualizarPlanCompraRequest.Item item : request.items()) {
+            if (item == null || item.productId() == null) {
+                throw new IllegalArgumentException("Cada línea debe indicar un producto");
+            }
+            if (item.suggestedQuantity() == null || item.suggestedQuantity() < 1) {
+                throw new IllegalArgumentException("La cantidad sugerida debe ser mayor a cero");
+            }
+            if (!ids.add(item.productId())) {
+                throw new IllegalArgumentException("Un producto no puede repetirse en el plan");
+            }
+            Producto product = producto(item.productId());
+            if (!Boolean.TRUE.equals(product.getActive())) {
+                throw new IllegalArgumentException("El producto " + product.getCode()
+                        + " está inactivo y no puede incluirse en el plan");
+            }
+            DetallePlanCompra anterior = anteriores.get(product.getId());
+            nuevasLineas.add(DetallePlanCompra.builder()
+                    .plan(plan)
+                    .product(product)
+                    .suggestedQuantity(item.suggestedQuantity())
+                    .stockAtPlanning(valor(product.getCurrentStock()))
+                    .forecastQuantity(anterior == null ? 0 : valor(anterior.getForecastQuantity()))
+                    .build());
+        }
+
+        plan.getItems().clear();
+        plan.getItems().addAll(nuevasLineas);
+        plan.setPeriod(request.period());
+        plan.setNotes(limpiar(request.notes()));
+        PlanCompra saved = plans.saveAndFlush(plan);
+        audit.registrar("UPDATE", "PLAN_COMPRA", saved.getId(),
+                "Plan actualizado " + saved.getCode() + " con " + saved.getItems().size() + " línea(s)");
+        return saved;
+    }
+
+    /** Variante DTO de {@link #actualizarPlan(Long, ActualizarPlanCompraRequest)}. */
+    @Transactional
+    public ComprasResponses.PlanCompraResponse actualizarPlanDto(Long id, ActualizarPlanCompraRequest request) {
+        return ComprasResponses.PlanCompraResponse.from(actualizarPlan(id, request));
+    }
+
+    /**
+     * Elimina físicamente un plan de compra que aún no generó una solicitud.
+     *
+     * <p>No se aplica baja lógica porque {@link PlanCompra} no tiene una columna
+     * {@code active}; el borrado es seguro gracias a que las líneas se eliminan en
+     * cascada ({@code orphanRemoval}). Antes de borrar se comprueba que el plan
+     * siga en {@code BORRADOR} y que ninguna solicitud lo referencie en sus notas,
+     * lo que cubre también una conversión previa aunque el estado se haya
+     * modificado por error.</p>
+     *
+     * @param id identificador del plan
+     * @throws BusinessConflictException si el plan ya fue convertido o tiene una
+     *                                   solicitud asociada
+     */
+    @Transactional
+    public void eliminarPlan(Long id) {
+        PlanCompra plan = plan(id);
+        if (!"BORRADOR".equals(plan.getStatus())) {
+            throw new BusinessConflictException("Solo se puede eliminar un plan en estado BORRADOR; el plan "
+                    + plan.getCode() + " está en estado " + plan.getStatus());
+        }
+        boolean tieneSolicitud = requests.findAllByOrderByRequestedAtDesc().stream()
+                .anyMatch(request -> request.getNotes() != null && request.getNotes().contains(plan.getCode()));
+        if (tieneSolicitud) {
+            throw new BusinessConflictException("El plan " + plan.getCode()
+                    + " ya tiene una solicitud de compra asociada y no puede eliminarse");
+        }
+        plans.delete(plan);
+        audit.registrar("DELETE", "PLAN_COMPRA", plan.getId(),
+                "Plan eliminado " + plan.getCode() + " (" + plan.getPeriod() + ")");
     }
 
     @Transactional(readOnly = true)
