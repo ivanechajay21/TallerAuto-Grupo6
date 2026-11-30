@@ -89,7 +89,6 @@ El sistema está operativo en un entorno Docker con PostgreSQL y cubre el flujo 
 
 ## Arquitectura
 
-![Arquitectura](assets/arquitectura-sigtm.png)
 
 ```text
 React 19 + Vite + Tailwind
