@@ -20,7 +20,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.mysql.MySQLContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import java.util.List;
 import java.util.Map;
@@ -31,13 +31,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /**
  * Base común para las pruebas de seguridad.
  *
- * <p>Levanta MySQL con Testcontainers, activa los datos base de roles/permisos y
+ * <p>Levanta PostgreSQL con Testcontainers, activa los datos base de roles/permisos y
  * ofrece utilidades para iniciar sesión y crear usuarios de prueba. Cada prueba
  * se ejecuta dentro de una transacción que se revierte al finalizar.</p>
  */
 @SpringBootTest
 @AutoConfigureMockMvc
-@ActiveProfiles("mysql")
+@ActiveProfiles("postgres")
 @Testcontainers
 @Transactional
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
@@ -49,17 +49,17 @@ abstract class SeguridadBaseTest {
     protected static final String PASSWORD_PRUEBA = "ClaveSegura123";
 
     @Container
-    static final MySQLContainer MYSQL = new MySQLContainer("mysql:8.0")
+    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:16-alpine")
             .withDatabaseName("sigtm_security_test")
             .withUsername("sigtm_test")
             .withPassword("sigtm_test");
 
     @DynamicPropertySource
     static void propiedadesDePrueba(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", MYSQL::getJdbcUrl);
-        registry.add("spring.datasource.username", MYSQL::getUsername);
-        registry.add("spring.datasource.password", MYSQL::getPassword);
-        registry.add("spring.datasource.driver-class-name", MYSQL::getDriverClassName);
+        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
+        registry.add("spring.datasource.username", POSTGRES::getUsername);
+        registry.add("spring.datasource.password", POSTGRES::getPassword);
+        registry.add("spring.datasource.driver-class-name", POSTGRES::getDriverClassName);
         registry.add("spring.jpa.hibernate.ddl-auto", () -> "update");
         registry.add("JWT_SECRET", () -> JWT_SECRET);
         registry.add("app.seed.enabled", () -> "true");

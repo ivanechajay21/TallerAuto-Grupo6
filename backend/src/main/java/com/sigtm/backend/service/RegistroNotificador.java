@@ -23,7 +23,7 @@ public class RegistroNotificador {
     private final NotificacionService notificacionService;
 
     /**
-     * Notifica a administradores y gerentes que se creó una cuenta.
+     * Notifica a administradores y gerentes que se creó una cuenta pendiente de aprobación.
      *
      * @param username         nombre de usuario registrado
      * @param roleDescription  descripción legible del rol solicitado
@@ -34,9 +34,9 @@ public class RegistroNotificador {
             notificacionService.notificarRol(
                     List.of("ROLE_ADMIN", "ROLE_MANAGER"),
                     "USUARIOS",
-                    "Nueva cuenta registrada",
+                    "Nueva cuenta pendiente de aprobación",
                     "El usuario " + username + " solicitó una cuenta con el rol "
-                            + roleDescription + ". Está pendiente de verificar su correo.",
+                            + roleDescription + ". Revisa su correo y actívala desde Usuarios.",
                     "/usuarios");
         } catch (RuntimeException ex) {
             log.warn("No se pudo notificar el autoregistro de {}: {}", username, ex.getMessage());

@@ -133,7 +133,7 @@ class RegistroServiceTest {
     }
 
     @Test
-    @DisplayName("un token vigente activa la cuenta y lo marca como usado")
+    @DisplayName("un token vigente confirma el correo y deja la cuenta pendiente de aprobación")
     void verificaTokenVigente() {
         Usuario usuario = Usuario.builder().id(5L).username("juan").active(false).build();
         TokenVerificacionCuenta token = TokenVerificacionCuenta.builder()
@@ -146,11 +146,12 @@ class RegistroServiceTest {
 
         service.verificar("token-en-claro");
 
-        assertTrue(usuario.getActive());
+        assertFalse(usuario.getActive());
         assertTrue(token.isUsed());
-        verify(usuarioRepository).save(usuario);
-        verify(notificacionService).crear(eq(5L), eq("SISTEMA"), eq("Cuenta verificada"),
-                anyString(), eq("/acceso"));
+        verify(usuarioRepository, never()).save(any());
+        verify(tokenRepository).save(token);
+        verify(notificacionService).crear(eq(5L), eq("SISTEMA"), eq("Correo verificado"),
+                contains("pendiente de aprobación"), eq("/acceso"));
         verify(auditoriaService).registrar(eq("VERIFICACION_CUENTA"), eq("USUARIO"), eq(5L),
                 contains("juan"));
     }

@@ -46,9 +46,8 @@ public class RegistroController {
 
         Map<String, Object> respuesta = new LinkedHashMap<>();
         respuesta.put("message", resultado.correoEnviado()
-                ? "Cuenta creada. Revisa tu correo y haz clic en el enlace de verificación antes de iniciar sesión."
-                : "Cuenta creada, pero no se pudo enviar el correo de verificación. "
-                        + "Pide a un administrador que active tu cuenta o revisa la configuración de correo.");
+                ? "Cuenta creada. Revisa tu correo y confirma tu dirección. Un administrador debe aprobar y activar tu cuenta."
+                : "Cuenta creada, pero no se pudo enviar el correo de verificación. Un administrador debe aprobar y activar tu cuenta.");
         respuesta.put("email", resultado.email());
         respuesta.put("correoEnviado", resultado.correoEnviado());
         return ResponseEntity.status(HttpStatus.CREATED).body(respuesta);
@@ -64,6 +63,6 @@ public class RegistroController {
     public ResponseEntity<Map<String, Object>> verificar(@Valid @RequestBody VerificarCuentaRequest request) {
         registroService.verificar(request.token());
         return ResponseEntity.ok(Map.of(
-                "message", "Cuenta verificada correctamente. Ya puedes iniciar sesión."));
+                "message", "Correo verificado correctamente. Tu cuenta queda pendiente de aprobación por un administrador."));
     }
 }

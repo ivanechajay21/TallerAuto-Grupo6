@@ -42,6 +42,7 @@ class UsuarioServiceEliminarLogicoTest {
     @Mock private PasswordEncoder passwordEncoder;
     @Mock private AuditoriaService auditoriaService;
     @Mock private PresenceService presenceService;
+    @Mock private NotificacionService notificacionService;
 
     @InjectMocks private UsuarioService usuarioService;
 

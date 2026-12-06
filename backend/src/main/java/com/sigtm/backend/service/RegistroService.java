@@ -33,8 +33,9 @@ import java.util.Set;
  * <p>El flujo es: el visitante elige uno de los roles permitidos, se crea la
  * cuenta <strong>inactiva</strong>, se emite un token de un solo uso (guardado
  * como hash) y se envía un enlace al correo. Los administradores y gerentes
- * reciben una notificación interna. La cuenta solo puede iniciar sesión después
- * de consumir el token.</p>
+ * reciben una notificación interna para que aprueben y activen la cuenta. La
+ * verificación del correo confirma la dirección, pero no activa la cuenta: la
+ * activación final la realiza un administrador.</p>
  */
 @Service
 @RequiredArgsConstructor
@@ -142,7 +143,10 @@ public class RegistroService {
     }
 
     /**
-     * Consume el token de verificación y activa la cuenta.
+     * Consume el token de verificación y confirma el correo.
+     *
+     * <p>La cuenta sigue inactiva: un administrador debe aprobarla y activarla
+     * desde el módulo Usuarios. Este método solo marca el correo como verificado.</p>
      *
      * @param token token recibido en el enlace del correo
      * @throws IllegalArgumentException si el token no existe, expiró o ya fue usado
@@ -155,14 +159,9 @@ public class RegistroService {
         TokenVerificacionCuenta registro = tokenRepository.findByToken(hashToken(token))
                 .orElseThrow(() -> new IllegalArgumentException(
                         "El enlace de verificación no es válido."));
-        // Idempotente: si el enlace ya se consumió y la cuenta está activa (por
-        // ejemplo, porque el cliente de correo abrió el enlace antes), no es un error.
+        // Idempotente: si el enlace ya se consumió, no es un error.
         if (registro.isUsed()) {
-            if (Boolean.TRUE.equals(registro.getUser().getActive())) {
-                return;
-            }
-            throw new IllegalArgumentException(
-                    "El enlace de verificación expiró o ya fue utilizado. Solicita uno nuevo al administrador.");
+            return;
         }
         if (!registro.isValid()) {
             throw new IllegalArgumentException(
@@ -170,15 +169,11 @@ public class RegistroService {
         }
 
         Usuario usuario = registro.getUser();
-        boolean estabaInactiva = !Boolean.TRUE.equals(usuario.getActive());
-        if (estabaInactiva) {
-            usuario.setActive(true);
-            usuarioRepository.save(usuario);
-            notificacionService.crear(usuario.getId(), "SISTEMA", "Cuenta verificada",
-                    "Tu correo fue verificado. Ya puedes iniciar sesión en SIGTM.", "/acceso");
-            auditoriaService.registrar("VERIFICACION_CUENTA", "USUARIO", usuario.getId(),
-                    "Correo verificado para " + usuario.getUsername());
-        }
+        notificacionService.crear(usuario.getId(), "SISTEMA", "Correo verificado",
+                "Tu correo fue verificado. Tu cuenta queda pendiente de aprobación por un administrador.",
+                "/acceso");
+        auditoriaService.registrar("VERIFICACION_CUENTA", "USUARIO", usuario.getId(),
+                "Correo verificado para " + usuario.getUsername() + " (pendiente de aprobación)");
 
         registro.setUsed(true);
         tokenRepository.save(registro);

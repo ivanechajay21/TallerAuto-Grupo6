@@ -32,6 +32,12 @@ pnpm-debug.log*
 uploads/
 backend/uploads/
 
+# Documentación local que no se publica en Git
+CONFIGURACION-CORREO-GMAIL.md
+GUIA-PRUEBAS-*.md
+ESQUEMA-POSTGRESQL.md
+esquema-postgresql*.sql
+
 # Backups generados por los scripts de mantenimiento
 backups/
 *.dump

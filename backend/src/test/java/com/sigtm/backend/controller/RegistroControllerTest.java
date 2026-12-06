@@ -96,13 +96,13 @@ class RegistroControllerTest {
     }
 
     @Test
-    @DisplayName("POST /api/autenticacion/verificar-cuenta activa la cuenta")
+    @DisplayName("POST /api/autenticacion/verificar-cuenta confirma el correo")
     void verificar_ok() throws Exception {
         mockMvc.perform(post("/api/autenticacion/verificar-cuenta")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"token\":\"abc123\"}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.message", containsString("Cuenta verificada")));
+                .andExpect(jsonPath("$.message", containsString("Correo verificado")));
 
         verify(registroService).verificar("abc123");
     }

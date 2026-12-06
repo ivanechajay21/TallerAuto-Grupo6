@@ -33,7 +33,7 @@ class RegistroNotificadorTest {
         verify(notificacionService).notificarRol(
                 eq(List.of("ROLE_ADMIN", "ROLE_MANAGER")),
                 eq("USUARIOS"),
-                eq("Nueva cuenta registrada"),
+                eq("Nueva cuenta pendiente de aprobación"),
                 contains("juan"),
                 eq("/usuarios"));
     }

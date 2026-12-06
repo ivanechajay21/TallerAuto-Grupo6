@@ -26,18 +26,18 @@ describe('VerificarCuenta', () => {
     (verificarCuenta as Mock).mockReset();
   });
 
-  it('activa la cuenta y ofrece volver al acceso', async () => {
+  it('confirma el correo y deja la cuenta pendiente de aprobación', async () => {
     (verificarCuenta as Mock).mockResolvedValue({
-      message: 'Cuenta verificada correctamente. Ya puedes iniciar sesión.',
+      message: 'Correo verificado correctamente. Tu cuenta queda pendiente de aprobación por un administrador.',
     });
 
     renderPage();
 
-    expect(await screen.findByText('Cuenta verificada')).toBeInTheDocument();
+    expect(await screen.findByText('Correo verificado')).toBeInTheDocument();
     expect(
-      screen.getByText(/Cuenta verificada correctamente/i)
+      screen.getByText(/pendiente de aprobación/i)
     ).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /Ir al inicio de sesión/i })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Volver al inicio de sesión/i })).toBeInTheDocument();
     expect(verificarCuenta).toHaveBeenCalledWith('abc123');
   });
 
