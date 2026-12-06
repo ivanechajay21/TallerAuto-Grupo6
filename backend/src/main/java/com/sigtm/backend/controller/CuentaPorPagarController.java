@@ -20,25 +20,25 @@ public class CuentaPorPagarController {
     private final CuentaPorPagarService service;
 
     @GetMapping
-    @PreAuthorize("hasAuthority('COMPRAS:VER')")
+    @PreAuthorize("hasAnyAuthority('COMPRAS:VER','ABASTECIMIENTO:VER')")
     public ResponseEntity<List<ComprasResponses.FacturaProveedorResponse>> listar() {
         return ResponseEntity.ok(service.listarDto());
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("hasAuthority('COMPRAS:VER')")
+    @PreAuthorize("hasAnyAuthority('COMPRAS:VER','ABASTECIMIENTO:VER')")
     public ResponseEntity<ComprasResponses.FacturaProveedorResponse> obtener(@PathVariable Long id) {
         return ResponseEntity.ok(service.obtenerDto(id));
     }
 
     @GetMapping("/{id}/pagos")
-    @PreAuthorize("hasAuthority('COMPRAS:VER')")
+    @PreAuthorize("hasAnyAuthority('COMPRAS:VER','ABASTECIMIENTO:VER')")
     public ResponseEntity<List<ComprasResponses.PagoProveedorResponse>> pagos(@PathVariable Long id) {
         return ResponseEntity.ok(service.pagos(id));
     }
 
     @PostMapping
-    @PreAuthorize("hasAuthority('COMPRAS:CREAR')")
+    @PreAuthorize("hasAnyAuthority('COMPRAS:CREAR','ABASTECIMIENTO:CREAR')")
     public ResponseEntity<ComprasResponses.FacturaProveedorResponse> crear(
             @Valid @RequestBody CrearFacturaProveedorRequest r) {
         return ResponseEntity.ok(service.crearDto(r));
@@ -61,14 +61,14 @@ public class CuentaPorPagarController {
      * @return la factura actualizada con su saldo recalculado
      */
     @PutMapping("/{id}")
-    @PreAuthorize("hasAuthority('COMPRAS:EDITAR')")
+    @PreAuthorize("hasAnyAuthority('COMPRAS:EDITAR','ABASTECIMIENTO:EDITAR')")
     public ResponseEntity<ComprasResponses.FacturaProveedorResponse> actualizar(@PathVariable Long id,
             @Valid @RequestBody ActualizarFacturaProveedorRequest r) {
         return ResponseEntity.ok(service.actualizarDto(id, r));
     }
 
     @PatchMapping("/{id}/anular")
-    @PreAuthorize("hasAuthority('COMPRAS:ANULAR')")
+    @PreAuthorize("hasAnyAuthority('COMPRAS:ANULAR','ABASTECIMIENTO:ELIMINAR')")
     public ResponseEntity<ComprasResponses.FacturaProveedorResponse> anular(@PathVariable Long id) {
         return ResponseEntity.ok(service.anularDto(id));
     }

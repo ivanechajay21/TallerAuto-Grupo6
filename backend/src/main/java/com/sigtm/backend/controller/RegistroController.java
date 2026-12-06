@@ -2,7 +2,9 @@ package com.sigtm.backend.controller;
 
 import com.sigtm.backend.dto.RegistroRequest;
 import com.sigtm.backend.dto.VerificarCuentaRequest;
+import com.sigtm.backend.security.ClientIpResolver;
 import com.sigtm.backend.service.RegistroService;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -37,8 +39,10 @@ public class RegistroController {
      * @return mensaje, correo registrado e indicador de envío (201)
      */
     @PostMapping("/registro")
-    public ResponseEntity<Map<String, Object>> registrar(@Valid @RequestBody RegistroRequest request) {
-        RegistroService.RegistroResultado resultado = registroService.registrar(request);
+    public ResponseEntity<Map<String, Object>> registrar(@Valid @RequestBody RegistroRequest request,
+                                                         HttpServletRequest httpRequest) {
+        RegistroService.RegistroResultado resultado = registroService.registrar(
+                request, ClientIpResolver.resolver(httpRequest));
 
         Map<String, Object> respuesta = new LinkedHashMap<>();
         respuesta.put("message", resultado.correoEnviado()

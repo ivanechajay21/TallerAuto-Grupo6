@@ -15,7 +15,7 @@ public class SeguimientoCompraController {
     private final SeguimientoCompraService service;
 
     @GetMapping
-    @PreAuthorize("hasAuthority('COMPRAS:VER')")
+    @PreAuthorize("hasAnyAuthority('COMPRAS:VER','ABASTECIMIENTO:VER')")
     public ResponseEntity<ComprasResponses.SeguimientoCompraResponse> obtener(@PathVariable Long orderId) {
         return ResponseEntity.ok(service.obtenerDto(orderId));
     }

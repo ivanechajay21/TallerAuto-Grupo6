@@ -63,9 +63,11 @@ const MODULE_LABELS: Record<string, string> = {
   BILLING: 'Facturación',
   SUPPLIERS: 'Proveedores',
   PURCHASES: 'Compras',
+  SUPPLY: 'Abastecimiento',
   REPORTS: 'Reportes',
   CONFIG: 'Configuración',
   AUDIT: 'Auditoría',
+  MONITORING: 'Monitoreo',
   USERS: 'Usuarios',
   ROLES: 'Roles y permisos',
 };

@@ -170,4 +170,17 @@ class UsuarioServiceTest {
         assertThrows(IllegalArgumentException.class, () -> usuarioService.setActive(9L, false, 9L));
         verify(usuarioRepository, never()).save(any(Usuario.class));
     }
+
+    @Test
+    @DisplayName("revocarSesiones incrementa la versión del token")
+    void revocarSesiones_incrementaTokenVersion() {
+        Usuario usuario = usuario(7L, "mecanico", rol(3L, "ROLE_MECHANIC"));
+        when(usuarioRepository.findById(7L)).thenReturn(Optional.of(usuario));
+        when(usuarioRepository.save(any(Usuario.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        usuarioService.revocarSesiones(7L);
+
+        assertEquals(1, usuario.getTokenVersion());
+        verify(usuarioRepository).save(usuario);
+    }
 }

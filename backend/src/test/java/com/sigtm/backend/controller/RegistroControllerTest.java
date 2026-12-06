@@ -45,7 +45,7 @@ class RegistroControllerTest {
     @Test
     @DisplayName("POST /api/autenticacion/registro crea la cuenta y pide verificar el correo")
     void registro_ok() throws Exception {
-        when(registroService.registrar(any()))
+        when(registroService.registrar(any(), any()))
                 .thenReturn(new RegistroService.RegistroResultado("juan@example.com", true));
 
         mockMvc.perform(post("/api/autenticacion/registro")
@@ -60,7 +60,7 @@ class RegistroControllerTest {
     @Test
     @DisplayName("POST /api/autenticacion/registro avisa si el correo no pudo enviarse")
     void registro_sinCorreo_avisa() throws Exception {
-        when(registroService.registrar(any()))
+        when(registroService.registrar(any(), any()))
                 .thenReturn(new RegistroService.RegistroResultado("juan@example.com", false));
 
         mockMvc.perform(post("/api/autenticacion/registro")
@@ -85,7 +85,7 @@ class RegistroControllerTest {
     @Test
     @DisplayName("un correo duplicado devuelve 409")
     void registro_duplicado_409() throws Exception {
-        when(registroService.registrar(any()))
+        when(registroService.registrar(any(), any()))
                 .thenThrow(new DuplicateResourceException("El correo ya está registrado"));
 
         mockMvc.perform(post("/api/autenticacion/registro")

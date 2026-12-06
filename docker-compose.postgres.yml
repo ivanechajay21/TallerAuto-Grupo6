@@ -67,6 +67,9 @@ services:
       USE_APACHE_POI: ${USE_APACHE_POI:-true}
       REGISTRO_TOKEN_EXPIRACION_HORAS: ${REGISTRO_TOKEN_EXPIRACION_HORAS:-24}
       REGISTRO_LOG_ENLACE: ${REGISTRO_LOG_ENLACE:-false}
+      # En local se habilitan métricas para Prometheus; en producción se puede
+      # dejar el valor por defecto health,info.
+      MANAGEMENT_ENDPOINTS: ${MANAGEMENT_ENDPOINTS:-health,info,metrics,prometheus}
     volumes:
       - uploads_postgres_data:/app/uploads
     depends_on:
@@ -80,6 +83,47 @@ services:
       timeout: 5s
       retries: 5
       start_period: 60s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    container_name: sigtm_prometheus
+    profiles: ["monitoring"]
+    ports:
+      - "${PROMETHEUS_PORT:-9090}:9090"
+    volumes:
+      - ./infra/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    networks:
+      - sigtm_postgres_network
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:11.3.0
+    container_name: sigtm_grafana
+    profiles: ["monitoring"]
+    ports:
+      - "${GRAFANA_PORT:-3002}:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      # Solo para la demo local: permite ver el dashboard sin iniciar sesión.
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+    volumes:
+      - ./infra/monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    depends_on:
+      - prometheus
+    networks:
+      - sigtm_postgres_network
     restart: unless-stopped
 
   frontend:
@@ -103,11 +147,18 @@ services:
       timeout: 5s
       retries: 5
       start_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
     restart: unless-stopped
 
 volumes:
   postgres_data:
   uploads_postgres_data:
+  prometheus_data:
+  grafana_data:
 
 networks:
   sigtm_postgres_network:

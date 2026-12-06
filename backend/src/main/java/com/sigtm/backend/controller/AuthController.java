@@ -9,6 +9,7 @@ import com.sigtm.backend.dto.MfaSetupRequest;
 import com.sigtm.backend.dto.MfaVerifyRequest;
 import com.sigtm.backend.dto.ResetPasswordRequest;
 import com.sigtm.backend.model.Usuario;
+import com.sigtm.backend.security.ClientIpResolver;
 import com.sigtm.backend.security.CookieNames;
 import com.sigtm.backend.security.jwt.JwtUtils;
 import com.sigtm.backend.security.mfa.MfaService;
@@ -18,6 +19,7 @@ import com.sigtm.backend.service.AuthService;
 import com.sigtm.backend.service.AuditoriaService;
 import com.sigtm.backend.service.UsuarioService;
 import com.sigtm.backend.security.LoginAttemptService;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -76,31 +78,35 @@ public class AuthController {
      * contraseña no coinciden, o si la cuenta está desactivada.</p>
      *
      * @param loginRequest credenciales del usuario; usuario y contraseña son obligatorios
+     * @param response     respuesta donde se escribe la cookie de sesión
+     * @param request      petición usada para resolver la IP del cliente
      * @return el token JWT junto con los datos del usuario y la lista de roles (200)
      */
     @PostMapping("/ingresar")
     public ResponseEntity<?> authenticateUser(@Valid @RequestBody LoginRequest loginRequest,
-                                              HttpServletResponse response) {
+                                              HttpServletResponse response,
+                                              HttpServletRequest request) {
         String username = loginRequest.getUsername().trim();
-        loginAttemptService.checkLoginAllowed(username);
+        String ip = ClientIpResolver.resolver(request);
+        loginAttemptService.checkLoginAllowed(username, ip);
         Authentication authentication;
         try {
             authentication = authenticationManager.authenticate(
                     new UsernamePasswordAuthenticationToken(username, loginRequest.getPassword()));
         } catch (AuthenticationException ex) {
-            int restantes = loginAttemptService.recordLoginFailure(username);
+            int restantes = loginAttemptService.recordLoginFailure(username, ip);
             auditoriaService.registrar("LOGIN_FALLIDO", "USUARIO", null,
                     "Intento fallido de inicio de sesión", username);
             if (ex instanceof org.springframework.security.authentication.BadCredentialsException) {
                 String mensaje = restantes > 0
                         ? "Usuario o contraseña incorrectos. Te quedan " + restantes
                                 + (restantes == 1 ? " intento." : " intentos.")
-                        : "Usuario o contraseña incorrectos. Alcanzaste el límite de 5 intentos; espera 15 minutos.";
+                        : "Usuario o contraseña incorrectos. Alcanzaste el límite de intentos; espera 15 minutos.";
                 throw new org.springframework.security.authentication.BadCredentialsException(mensaje);
             }
             throw ex;
         }
-        loginAttemptService.recordLoginSuccess(username);
+        loginAttemptService.recordLoginSuccess(username, ip);
         UserDetailsImpl userDetails = (UserDetailsImpl) authentication.getPrincipal();
         Usuario usuario = usuarioService.obtenerEntidad(userDetails.getId());
 
@@ -157,8 +163,9 @@ public class AuthController {
      * @return un mensaje genérico de confirmación (200)
      */
     @PostMapping("/olvidar-contrasena")
-    public ResponseEntity<?> forgotPassword(@Valid @RequestBody ForgotPasswordRequest request) {
-        loginAttemptService.recordResetRequest(request.email());
+    public ResponseEntity<?> forgotPassword(@Valid @RequestBody ForgotPasswordRequest request,
+                                            HttpServletRequest httpRequest) {
+        loginAttemptService.recordResetRequest(request.email(), ClientIpResolver.resolver(httpRequest));
         authService.forgotPassword(request.email());
         return ResponseEntity.ok(Map.of(
                 "message", "Si el correo está registrado, recibirás un enlace para restablecer tu contraseña."));
@@ -201,8 +208,10 @@ public class AuthController {
      */
     @PostMapping("/mfa/verificar")
     public ResponseEntity<?> verificarMfa(@Valid @RequestBody MfaVerifyRequest request,
-                                          HttpServletResponse response) {
-        Usuario usuario = mfaService.verificarDesafio(request.challengeToken(), request.code());
+                                          HttpServletResponse response,
+                                          HttpServletRequest httpRequest) {
+        String ip = ClientIpResolver.resolver(httpRequest);
+        Usuario usuario = mfaService.verificarDesafio(request.challengeToken(), request.code(), ip);
         UserDetailsImpl userDetails =
                 (UserDetailsImpl) userDetailsService.loadUserByUsername(usuario.getUsername());
         Authentication authentication = new UsernamePasswordAuthenticationToken(
@@ -224,8 +233,10 @@ public class AuthController {
      */
     @PostMapping("/mfa/activar")
     public ResponseEntity<?> activarMfa(@Valid @RequestBody MfaActivateRequest request,
-                                        HttpServletResponse response) {
-        MfaService.Activacion activacion = mfaService.activar(request.setupToken(), request.code());
+                                        HttpServletResponse response,
+                                        HttpServletRequest httpRequest) {
+        String ip = ClientIpResolver.resolver(httpRequest);
+        MfaService.Activacion activacion = mfaService.activar(request.setupToken(), request.code(), ip);
         UserDetailsImpl userDetails = (UserDetailsImpl) userDetailsService
                 .loadUserByUsername(activacion.usuario().getUsername());
         Authentication authentication = new UsernamePasswordAuthenticationToken(
@@ -280,11 +291,25 @@ public class AuthController {
     }
 
     /**
-     * Elimina la cookie de sesión. El frontend también limpia su estado local.
+     * Cierra la sesión, revoca los JWT vigentes y elimina las cookies de sesión y CSRF.
+     *
+     * <p>La revocación incrementa la versión del token del usuario autenticado, de modo
+     * que el JWT deja de ser aceptado aunque alguien hubiera copiado la cookie. Si la
+     * petición llega sin una sesión válida, solo se limpian las cookies.</p>
      */
     @PostMapping("/salir")
-    public ResponseEntity<?> salir(HttpServletResponse response) {
-        borrarCookieSesion(response);
+    public ResponseEntity<?> salir(Authentication authentication, HttpServletResponse response) {
+        try {
+            if (authentication != null && authentication.getPrincipal() instanceof UserDetailsImpl usuario) {
+                usuarioService.revocarSesiones(usuario.getId());
+                auditoriaService.registrar("LOGOUT", "USUARIO", usuario.getId(),
+                        "Cierre de sesión de " + usuario.getUsername(), usuario.getUsername());
+            }
+        } finally {
+            SecurityContextHolder.clearContext();
+            borrarCookieSesion(response);
+            borrarCookieCsrf(response);
+        }
         return ResponseEntity.ok(Map.of("message", "Sesión cerrada correctamente."));
     }
 
@@ -305,6 +330,18 @@ public class AuthController {
         response.addHeader(HttpHeaders.SET_COOKIE, ResponseCookie
                 .from(CookieNames.SESSION, "")
                 .httpOnly(true)
+                .secure(secureCookie)
+                .sameSite(sameSite)
+                .path("/")
+                .maxAge(Duration.ZERO)
+                .build()
+                .toString());
+    }
+
+    private void borrarCookieCsrf(HttpServletResponse response) {
+        response.addHeader(HttpHeaders.SET_COOKIE, ResponseCookie
+                .from(CookieNames.CSRF, "")
+                .httpOnly(false)
                 .secure(secureCookie)
                 .sameSite(sameSite)
                 .path("/")

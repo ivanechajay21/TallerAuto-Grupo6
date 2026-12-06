@@ -29,6 +29,8 @@ import java.util.Map;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasItem;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -112,8 +114,8 @@ class AuthControllerSecurityTest {
                 .andExpect(jsonPath("$.username").value("admin"))
                 .andExpect(jsonPath("$.roles[0]").value("ROLE_ADMIN"));
 
-        verify(loginAttemptService).checkLoginAllowed("admin");
-        verify(loginAttemptService).recordLoginSuccess("admin");
+        verify(loginAttemptService).checkLoginAllowed(eq("admin"), anyString());
+        verify(loginAttemptService).recordLoginSuccess(eq("admin"), anyString());
     }
 
     @Test
@@ -134,7 +136,7 @@ class AuthControllerSecurityTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.message").exists());
 
-        verify(loginAttemptService).recordResetRequest("admin@sigtm.test");
+        verify(loginAttemptService).recordResetRequest(eq("admin@sigtm.test"), anyString());
         verify(authService).forgotPassword("admin@sigtm.test");
     }
 
@@ -166,5 +168,22 @@ class AuthControllerSecurityTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"token\":\"token-vigente\",\"newPassword\":\"corta\"}"))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("POST /api/autenticacion/salir revoca la sesión y limpia las cookies")
+    void salir_revocaSesion() throws Exception {
+        UsernamePasswordAuthenticationToken auth = sesionAdmin();
+
+        mockMvc.perform(post("/api/autenticacion/salir").with(authentication(auth)))
+                .andExpect(status().isOk())
+                .andExpect(header().stringValues(HttpHeaders.SET_COOKIE,
+                        hasItem(containsString("SIGTM_TOKEN="))))
+                .andExpect(header().stringValues(HttpHeaders.SET_COOKIE,
+                        hasItem(containsString("XSRF-TOKEN="))));
+
+        verify(usuarioService).revocarSesiones(1L);
+        verify(auditoriaService).registrar(eq("LOGOUT"), eq("USUARIO"), eq(1L),
+                anyString(), eq("admin"));
     }
 }

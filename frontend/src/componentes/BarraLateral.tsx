@@ -22,6 +22,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronDown,
+  Gauge,
 Settings,
 } from 'lucide-react';
 import { cn } from '../lib/utilidades';
@@ -77,7 +78,7 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
     items: [
       { name: 'Proveedores', href: '/proveedores', icon: Building2, permission: 'PROVEEDORES:VER' },
       { name: 'Compras', href: '/compras', icon: Truck, permission: 'COMPRAS:VER' },
-      { name: 'Abastecimiento', href: '/abastecimiento', icon: Boxes, permission: 'COMPRAS:VER' },
+      { name: 'Abastecimiento', href: '/abastecimiento', icon: Boxes, permission: 'ABASTECIMIENTO:VER' },
     ],
   },
   {
@@ -88,6 +89,7 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
       { name: 'Usuarios', href: '/usuarios', icon: UserCog, permission: 'USUARIOS:VER' },
       { name: 'Roles y Permisos', href: '/roles', icon: ShieldCheck, permission: 'ROLES:VER' },
       { name: 'Auditoría', href: '/auditoria', icon: Activity, permission: 'AUDITORIA:VER' },
+      { name: 'Monitoreo', href: '/monitoreo', icon: Gauge, permission: 'MONITOREO:VER' },
       { name: 'Configuración', href: '/configuracion', icon: Settings, permission: 'CONFIGURACION:VER' },
     ],
   },

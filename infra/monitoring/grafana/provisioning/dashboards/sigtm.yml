@@ -1,0 +1,11 @@
+apiVersion: 1
+
+providers:
+  - name: SIGTM
+    orgId: 1
+    folder: SIGTM
+    type: file
+    disableDeletion: true
+    editable: true
+    options:
+      path: /var/lib/grafana/dashboards

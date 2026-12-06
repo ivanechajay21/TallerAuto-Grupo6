@@ -26,6 +26,7 @@ const Purchases = lazy(() => import('./paginas/Compras'));
 const Supply = lazy(() => import('./paginas/Abastecimiento'));
 const Reports = lazy(() => import('./paginas/Reportes'));
 const Audit = lazy(() => import('./paginas/Auditoria'));
+const Monitoring = lazy(() => import('./paginas/Monitoreo'));
 const Users = lazy(() => import('./paginas/Usuarios'));
 const Roles = lazy(() => import('./paginas/Roles'));
 const Configuracion = lazy(() => import('./paginas/Configuracion'));
@@ -124,9 +125,10 @@ function App() {
           <Route path="facturacion" element={<RequirePermission permission="FACTURAS:VER"><Billing /></RequirePermission>} />
           <Route path="proveedores" element={<RequirePermission permission="PROVEEDORES:VER"><Suppliers /></RequirePermission>} />
           <Route path="compras" element={<RequirePermission permission="COMPRAS:VER"><Purchases /></RequirePermission>} />
-          <Route path="abastecimiento" element={<RequirePermission permission="COMPRAS:VER"><Supply /></RequirePermission>} />
+          <Route path="abastecimiento" element={<RequirePermission permission="ABASTECIMIENTO:VER"><Supply /></RequirePermission>} />
           <Route path="reportes" element={<RequirePermission permission="REPORTES:VER"><Reports /></RequirePermission>} />
           <Route path="auditoria" element={<RequirePermission permission="AUDITORIA:VER"><Audit /></RequirePermission>} />
+          <Route path="monitoreo" element={<RequirePermission permission="MONITOREO:VER"><Monitoring /></RequirePermission>} />
           <Route path="usuarios" element={<RequirePermission permission="USUARIOS:VER"><Users /></RequirePermission>} />
           <Route path="roles" element={<RequirePermission permission="ROLES:VER"><Roles /></RequirePermission>} />
           <Route path="configuracion" element={<RequirePermission permission="CONFIGURACION:VER"><Configuracion /></RequirePermission>} />

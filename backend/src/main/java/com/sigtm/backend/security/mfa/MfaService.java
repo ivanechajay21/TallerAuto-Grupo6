@@ -121,13 +121,27 @@ public class MfaService {
      */
     @Transactional
     public Activacion activar(String setupToken, String code) {
+        return activar(setupToken, code, null);
+    }
+
+    /**
+     * Activa MFA después de verificar el primer código, registrando la IP de origen
+     * en el límite de intentos.
+     *
+     * @param setupToken token temporal de configuración
+     * @param code       código TOTP generado por la aplicación autenticadora
+     * @param ip         IP del cliente; puede ser {@code null}
+     * @return usuario actualizado y códigos de recuperación en texto plano
+     */
+    @Transactional
+    public Activacion activar(String setupToken, String code, String ip) {
         JwtUtils.MfaToken token = validarTokenConfiguracion(setupToken);
         Usuario usuario = cargarUsuario(token);
         if (Boolean.TRUE.equals(usuario.getMfaEnabled())) {
             throw new IllegalArgumentException("MFA ya está habilitado para esta cuenta.");
         }
         if (!totpService.verificar(usuario.getMfaSecret(), code)) {
-            loginAttemptService.recordLoginFailure(usuario.getUsername());
+            loginAttemptService.recordLoginFailure(usuario.getUsername(), ip);
             auditoriaService.registrar("MFA_FALLIDO", "USUARIO", usuario.getId(),
                     "Código inválido al activar MFA", usuario.getUsername());
             throw new BadCredentialsException("El código de verificación no es válido.");
@@ -138,7 +152,7 @@ public class MfaService {
         usuario.setMfaRecoveryCodes(hashRecoveryCodes(recoveryCodes));
         usuarioRepository.save(usuario);
         setups.invalidate(token.id());
-        loginAttemptService.recordLoginSuccess(usuario.getUsername());
+        loginAttemptService.recordLoginSuccess(usuario.getUsername(), ip);
         auditoriaService.registrar("MFA_ACTIVADO", "USUARIO", usuario.getId(),
                 "MFA activado", usuario.getUsername());
         return new Activacion(usuario, recoveryCodes);
@@ -149,6 +163,19 @@ public class MfaService {
      */
     @Transactional
     public Usuario verificarDesafio(String challengeToken, String code) {
+        return verificarDesafio(challengeToken, code, null);
+    }
+
+    /**
+     * Verifica un desafío de MFA registrando la IP de origen en el límite de intentos.
+     *
+     * @param challengeToken token temporal del desafío
+     * @param code           código TOTP o código de recuperación
+     * @param ip             IP del cliente; puede ser {@code null}
+     * @return usuario autenticado
+     */
+    @Transactional
+    public Usuario verificarDesafio(String challengeToken, String code, String ip) {
         JwtUtils.MfaToken token;
         try {
             token = jwtUtils.parseMfaChallenge(challengeToken);
@@ -156,7 +183,7 @@ public class MfaService {
             throw new BadCredentialsException("El desafío de verificación expiró. Inicia sesión nuevamente.");
         }
 
-        loginAttemptService.checkLoginAllowed(token.username());
+        loginAttemptService.checkLoginAllowed(token.username(), ip);
         if (!challenges.asMap().containsKey(token.id())) {
             throw new BadCredentialsException("El desafío de verificación ya fue utilizado o expiró.");
         }
@@ -164,14 +191,14 @@ public class MfaService {
         Usuario usuario = cargarUsuario(token);
         if (!Boolean.TRUE.equals(usuario.getMfaEnabled())
                 || !codigoValido(usuario, code)) {
-            loginAttemptService.recordLoginFailure(usuario.getUsername());
+            loginAttemptService.recordLoginFailure(usuario.getUsername(), ip);
             auditoriaService.registrar("MFA_FALLIDO", "USUARIO", usuario.getId(),
                     "Código inválido en el segundo factor", usuario.getUsername());
             throw new BadCredentialsException("El código de verificación no es válido.");
         }
 
         challenges.invalidate(token.id());
-        loginAttemptService.recordLoginSuccess(usuario.getUsername());
+        loginAttemptService.recordLoginSuccess(usuario.getUsername(), ip);
         auditoriaService.registrar("LOGIN_MFA", "USUARIO", usuario.getId(),
                 "Inicio de sesión con segundo factor", usuario.getUsername());
         return usuario;

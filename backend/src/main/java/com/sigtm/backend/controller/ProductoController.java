@@ -48,7 +48,7 @@ public class ProductoController {
      * @return la página de productos y el resumen (200)
      */
     @GetMapping("/paginado")
-    @PreAuthorize("hasAuthority('PRODUCTOS:VER')")
+    @PreAuthorize("hasAnyAuthority('PRODUCTOS:VER','ABASTECIMIENTO:VER')")
     public ResponseEntity<Map<String, Object>> obtenerPaginado(
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size,
@@ -72,7 +72,7 @@ public class ProductoController {
      * @return la lista de productos que cumple los criterios (200)
      */
     @GetMapping
-    @PreAuthorize("hasAuthority('PRODUCTOS:VER')")
+    @PreAuthorize("hasAnyAuthority('PRODUCTOS:VER','ABASTECIMIENTO:VER')")
     public ResponseEntity<List<Producto>> obtenerTodos(
             @RequestParam(defaultValue = "false") boolean incluirInactivos,
             @RequestParam(required = false) String search) {
@@ -89,7 +89,7 @@ public class ProductoController {
      * @throws com.sigtm.backend.exception.ResourceNotFoundException si el producto no existe
      */
     @GetMapping("/{id}")
-    @PreAuthorize("hasAuthority('PRODUCTOS:VER')")
+    @PreAuthorize("hasAnyAuthority('PRODUCTOS:VER','ABASTECIMIENTO:VER')")
     public ResponseEntity<Producto> obtenerPorId(@PathVariable Long id) {
         return ResponseEntity.ok(productoService.obtenerPorId(id));
     }
