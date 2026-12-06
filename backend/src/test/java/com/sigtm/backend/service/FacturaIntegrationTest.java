@@ -21,7 +21,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.mysql.MySQLContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -35,12 +35,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * Prueba de integración real de emisión de comprobantes.
  *
- * <p>Levanta MySQL con Testcontainers y persiste la orden, el detalle y el
+ * <p>Levanta PostgreSQL con Testcontainers y persiste la orden, el detalle y el
  * comprobante. Es la prueba que habría detectado el fallo de
  * {@code fecha_emision} nula y la ausencia de serie/correlativo.</p>
  */
 @SpringBootTest
-@ActiveProfiles("mysql")
+@ActiveProfiles("postgres")
 @Testcontainers
 @Transactional
 class FacturaIntegrationTest {
@@ -49,21 +49,21 @@ class FacturaIntegrationTest {
             "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZg==";
 
     @Container
-    private static final MySQLContainer MYSQL = new MySQLContainer("mysql:8.0")
+    private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:16-alpine")
             .withDatabaseName("sigtm_test")
             .withUsername("sigtm_test")
             .withPassword("sigtm_test");
 
     @DynamicPropertySource
     static void registerTestProperties(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", MYSQL::getJdbcUrl);
-        registry.add("spring.datasource.username", MYSQL::getUsername);
-        registry.add("spring.datasource.password", MYSQL::getPassword);
-        registry.add("spring.datasource.driver-class-name", MYSQL::getDriverClassName);
+        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
+        registry.add("spring.datasource.username", POSTGRES::getUsername);
+        registry.add("spring.datasource.password", POSTGRES::getPassword);
+        registry.add("spring.datasource.driver-class-name", POSTGRES::getDriverClassName);
         registry.add("spring.jpa.hibernate.ddl-auto", () -> "update");
-        registry.add("DB_URL", MYSQL::getJdbcUrl);
-        registry.add("DB_USERNAME", MYSQL::getUsername);
-        registry.add("DB_PASSWORD", MYSQL::getPassword);
+        registry.add("DB_URL", POSTGRES::getJdbcUrl);
+        registry.add("DB_USERNAME", POSTGRES::getUsername);
+        registry.add("DB_PASSWORD", POSTGRES::getPassword);
         registry.add("JWT_SECRET", () -> TEST_JWT_SECRET);
         registry.add("app.seed.enabled", () -> "false");
     }

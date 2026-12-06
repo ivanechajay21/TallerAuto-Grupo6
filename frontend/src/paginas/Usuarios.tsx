@@ -19,7 +19,6 @@ import {
   UserRound,
   Loader2,
   EyeOff,
-  CheckCircle2,
   RefreshCw,
   Trash2,
 } from 'lucide-react';
@@ -33,6 +32,8 @@ import { useToast } from '../componentes/interfaz/Avisos';
 import Modal from '../componentes/interfaz/Modal';
 import EncabezadoModulo from '../componentes/interfaz/EncabezadoModulo';
 import { CampoFormulario, SeccionFormulario, estiloCampo } from '../componentes/interfaz/Formulario';
+import IndicadorContrasena from '../componentes/interfaz/IndicadorContrasena';
+import { evaluarContrasena } from '../lib/contrasena';
 import TarjetaMetrica from '../componentes/interfaz/TarjetaMetrica';
 import { cn } from '../lib/utilidades';
 import { ROLE_LABELS, roleLabel } from '../lib/roles';
@@ -721,20 +722,7 @@ function UserCreateModal({
   const [showPassword, setShowPassword] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  const passwordChecks = {
-    length: password.length >= 12 && new TextEncoder().encode(password).length <= 72,
-    upper: /[A-Z]/.test(password),
-    lower: /[a-z]/.test(password),
-    number: /\d/.test(password),
-    symbol: /[^A-Za-z0-9]/.test(password),
-  };
-  const passwordScore = [
-    passwordChecks.length,
-    passwordChecks.upper,
-    passwordChecks.number,
-    passwordChecks.symbol,
-  ].filter(Boolean).length;
-  const passwordValid = Object.values(passwordChecks).every(Boolean);
+  const passwordValid = evaluarContrasena(password).valid;
   const canSubmit =
     Boolean(name.trim() && lastName.trim() && username.trim() && email.trim()) &&
     passwordValid &&
@@ -937,44 +925,7 @@ function UserCreateModal({
           </CampoFormulario>
         </SeccionFormulario>
 
-        <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 dark:border-slate-700 dark:bg-slate-800/30">
-          <div className="flex items-center justify-between gap-3">
-            <p className="text-xs font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">Seguridad de la contraseña</p>
-            <span className={cn('text-[11px] font-semibold tabular-nums', passwordValid ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400')}>
-              {passwordScore}/4
-            </span>
-          </div>
-          <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
-            <div
-              className={cn(
-                'h-full rounded-full transition-all duration-300',
-                passwordScore >= 4 ? 'bg-emerald-500' : passwordScore >= 3 ? 'bg-blue-500' : passwordScore >= 2 ? 'bg-amber-500' : 'bg-red-500'
-              )}
-              style={{ width: `${(passwordScore / 4) * 100}%` }}
-            />
-          </div>
-          <div id="password-requirements" className="mt-2 grid grid-cols-2 gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
-            {[
-              ['length', '12 a 72 caracteres'],
-              ['upper', 'Una mayúscula'],
-              ['lower', 'Una minúscula'],
-              ['number', 'Un número'],
-              ['symbol', 'Un símbolo'],
-            ].map(([key, label]) => {
-              const ok = passwordChecks[key as keyof typeof passwordChecks];
-              return (
-                <span key={key} className={cn('flex items-center gap-1', ok ? 'text-emerald-600 dark:text-emerald-400' : '')}>
-                  {ok ? <CheckCircle2 size={12} /> : <X size={12} />} {label}
-                </span>
-              );
-            })}
-          </div>
-          {password && confirmPassword && password !== confirmPassword && (
-            <p id="password-match-error" className="mt-2 text-[11px] font-medium text-red-600 dark:text-red-400" role="alert">
-              Las contraseñas no coinciden.
-            </p>
-          )}
-        </div>
+        <IndicadorContrasena password={password} confirmPassword={confirmPassword} />
       </div>
     </Modal>
   );
@@ -1006,9 +957,17 @@ function UserEditModal({
   const [newPassword, setNewPassword] = useState('');
   const [saving, setSaving] = useState(false);
   const [toggling, setToggling] = useState(false);
+  const newPasswordValid = evaluarContrasena(newPassword).valid;
 
   const handleSave = async () => {
     if (!canEdit) return;
+    if (newPassword.trim() && !newPasswordValid) {
+      toast.error(
+        'Validación',
+        'La contraseña debe tener entre 12 y 72 caracteres, mayúscula, minúscula, número y símbolo.'
+      );
+      return;
+    }
     setSaving(true);
     try {
       const payload: UpdateUserPayload = {
@@ -1171,7 +1130,15 @@ function UserEditModal({
               placeholder="Nueva contraseña (opcional)"
               className={estiloCampo}
               autoComplete="new-password"
+              aria-describedby={newPassword ? 'edit-password-requirements' : undefined}
             />
+            {newPassword && (
+              <IndicadorContrasena
+                password={newPassword}
+                id="edit-password-requirements"
+                className="mt-2"
+              />
+            )}
           </CampoFormulario>
         </SeccionFormulario>
 

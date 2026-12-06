@@ -20,6 +20,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -39,6 +41,7 @@ class UsuarioServiceTest {
     @Mock private PasswordEncoder passwordEncoder;
     @Mock private AuditoriaService auditoriaService;
     @Mock private PresenceService presenceService;
+    @Mock private NotificacionService notificacionService;
 
     @InjectMocks private UsuarioService usuarioService;
 
@@ -182,5 +185,20 @@ class UsuarioServiceTest {
 
         assertEquals(1, usuario.getTokenVersion());
         verify(usuarioRepository).save(usuario);
+    }
+
+    @Test
+    @DisplayName("activar una cuenta notifica al usuario")
+    void setActive_activacion_notificaAlUsuario() {
+        Usuario usuario = usuario(5L, "mecanico", rol(3L, "ROLE_MECHANIC"));
+        usuario.setActive(false);
+        when(usuarioRepository.findById(5L)).thenReturn(Optional.of(usuario));
+        when(usuarioRepository.save(any(Usuario.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        usuarioService.setActive(5L, true, 9L);
+
+        assertTrue(usuario.getActive());
+        verify(notificacionService).crear(eq(5L), eq("SISTEMA"), eq("Cuenta activada"),
+                anyString(), eq("/acceso"));
     }
 }

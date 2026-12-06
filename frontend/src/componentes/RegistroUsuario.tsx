@@ -7,7 +7,6 @@ import {
   ClipboardList,
   Eye,
   EyeOff,
-  Mail,
   ShieldCheck,
   UserPlus,
   Wrench,
@@ -78,9 +77,9 @@ const REGLAS = [
 /**
  * Modal de autoregistro disponible desde el inicio de sesión.
  *
- * <p>Solo permite solicitar los roles operativos. La cuenta se crea inactiva y
- * el usuario debe confirmar su correo antes de poder entrar. Los
- * administradores y gerentes reciben una notificación interna.</p>
+ * <p>Solo permite solicitar los roles operativos. La cuenta se crea inactiva:
+ * el usuario confirma su correo y luego un administrador la aprueba y activa.
+ * Los administradores y gerentes reciben una notificación interna.</p>
  */
 export default function RegistroUsuario({ open, onClose }: RegistroUsuarioProps) {
   const [formulario, setFormulario] = useState<FormularioRegistro>(FORMULARIO_INICIAL);
@@ -154,26 +153,26 @@ export default function RegistroUsuario({ open, onClose }: RegistroUsuarioProps)
   if (resultado) {
     return (
       <Modal
-        title="Revisa tu correo"
-        description="Tu cuenta fue creada y está pendiente de verificación."
-        icon={Mail}
+        title="Solicitud enviada"
+        description="Tu cuenta fue creada y está pendiente de aprobación."
+        icon={ShieldCheck}
         size="md"
         onClose={onClose}
       >
         <div className="space-y-5 text-center">
           <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-400">
-            <Mail size={30} />
+            <ShieldCheck size={30} />
           </div>
           <div>
             <h3 className="text-base font-bold text-slate-900 dark:text-white">
-              Enviamos un enlace a tu correo
+              Tu cuenta está pendiente de aprobación
             </h3>
             <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-400">
-              Confirma tu cuenta desde el enlace enviado a{' '}
+              Enviamos un enlace de verificación a{' '}
               <span className="font-semibold text-slate-800 dark:text-slate-200">
                 {resultado.email}
               </span>
-              . Revisa también la carpeta de spam.
+              . Confirma tu correo y espera a que un administrador active tu cuenta.
             </p>
           </div>
           <div
@@ -187,8 +186,8 @@ export default function RegistroUsuario({ open, onClose }: RegistroUsuarioProps)
             {resultado.message}
           </div>
           <p className="text-xs leading-relaxed text-slate-400 dark:text-slate-500">
-            Un administrador y un gerente recibieron una notificación de tu registro. Hasta
-            verificar el correo, la cuenta permanece inactiva.
+            Un administrador o gerente recibió la notificación de tu registro. Podrás iniciar sesión
+            cuando tu cuenta sea activada.
           </p>
           <button
             type="button"
@@ -205,7 +204,7 @@ export default function RegistroUsuario({ open, onClose }: RegistroUsuarioProps)
   return (
     <Modal
       title="Crear cuenta"
-      description="Regístrate como mecánico, almacenero o recepcionista. Confirmarás tu correo antes de ingresar."
+      description="Regístrate como mecánico, almacenero o recepcionista. Confirma tu correo y espera la aprobación de un administrador."
       icon={UserPlus}
       size="lg"
       onClose={onClose}

@@ -87,7 +87,7 @@ describe('RegistroUsuario', () => {
     await completarFormulario(user);
     await user.click(screen.getByRole('button', { name: /Crear cuenta/i }));
 
-    expect(await screen.findByText(/Enviamos un enlace a tu correo/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Tu cuenta está pendiente de aprobación/i)).toBeInTheDocument();
     expect(screen.getByText('juan@example.com')).toBeInTheDocument();
     expect(registrarCuenta).toHaveBeenCalledWith(
       expect.objectContaining({

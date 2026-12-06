@@ -8,7 +8,7 @@ type Estado = 'cargando' | 'ok' | 'error' | 'sin-token';
 
 /**
  * Página pública que consume el enlace de verificación enviado por correo.
- * Activa la cuenta y ofrece el acceso al inicio de sesión.
+ * Confirma el correo y deja la cuenta pendiente de aprobación por un administrador.
  */
 export default function VerificarCuenta() {
   const [searchParams] = useSearchParams();
@@ -75,17 +75,17 @@ export default function VerificarCuenta() {
                 <CheckCircle2 size={32} />
               </div>
               <h2 className="text-lg font-bold text-slate-900 dark:text-white">
-                Cuenta verificada
+                Correo verificado
               </h2>
               <p className="mt-2 text-sm leading-relaxed text-slate-500 dark:text-slate-400">
-                {mensaje || 'Tu correo fue confirmado correctamente. Ya puedes iniciar sesión.'}
+                {mensaje || 'Tu correo fue confirmado. Tu cuenta queda pendiente de aprobación por un administrador.'}
               </p>
               <div className="mt-6">
                 <Link
                   to="/acceso"
                   className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-500"
                 >
-                  Ir al inicio de sesión
+                  Volver al inicio de sesión
                 </Link>
               </div>
             </div>

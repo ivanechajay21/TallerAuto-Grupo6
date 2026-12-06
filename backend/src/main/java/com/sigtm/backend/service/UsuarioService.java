@@ -45,6 +45,7 @@ public class UsuarioService {
     private final PasswordEncoder passwordEncoder;
     private final AuditoriaService auditoriaService;
     private final PresenceService presenceService;
+    private final NotificacionService notificacionService;
 
     /**
      * Registra el inicio de sesión de un usuario y actualiza su último acceso.
@@ -419,11 +420,17 @@ public class UsuarioService {
             throw new IllegalArgumentException("Solo un administrador puede cambiar el estado de otro administrador");
         }
 
+        boolean estabaActivo = Boolean.TRUE.equals(usuario.getActive());
         usuario.setActive(active);
         if (!active) {
             usuario.setTokenVersion(usuario.getTokenVersion() + 1);
         }
         Usuario guardado = usuarioRepository.save(usuario);
+        if (active && !estabaActivo) {
+            notificacionService.crear(guardado.getId(), "SISTEMA", "Cuenta activada",
+                    "Un administrador activó tu cuenta. Ya puedes iniciar sesión en SIGTM.",
+                    "/acceso");
+        }
         auditoriaService.registrar("STATUS", "USUARIO", guardado.getId(),
                 (active ? "Activación" : "Desactivación") + " del usuario " + guardado.getUsername());
         return obtenerPerfil(guardado.getId());
