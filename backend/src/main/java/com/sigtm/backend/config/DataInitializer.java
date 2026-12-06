@@ -88,7 +88,8 @@ public class DataInitializer implements CommandLineRunner {
                     "NOTIFICACIONES:VER",
                     "PRODUCTOS:VER",
                     "MOVIMIENTOS:VER", "MOVIMIENTOS:CREAR",
-                    "PROVEEDORES:VER", "COMPRAS:VER", "COMPRAS:RECEPCIONAR"));
+                    "PROVEEDORES:VER", "COMPRAS:VER", "COMPRAS:RECEPCIONAR",
+                    "ABASTECIMIENTO:VER"));
 
     /**
      * Permisos de escritura sobre roles y permisos. Solo {@code ROLE_ADMIN} los recibe
@@ -109,15 +110,19 @@ public class DataInitializer implements CommandLineRunner {
     @Override
     @Transactional
     public void run(String... args) {
+        // Los roles y el catálogo de permisos son parte del esquema funcional:
+        // deben existir aunque SEED_DATA=false para que el administrador pueda
+        // asignar accesos desde Roles y Permisos.
+        Map<String, Rol> roles = seedRoles();
+        seedPermissions(roles);
+
         if (!seedEnabled) {
             return;
         }
-        Map<String, Rol> roles = seedRoles();
 
         seedUsers(roles);
         seedServiceCatalog();
         seedProducts();
-        seedPermissions(roles);
         seedSettings();
         seedSystemCatalogs();
     }
@@ -180,9 +185,11 @@ public class DataInitializer implements CommandLineRunner {
                 new SubmoduleSpec("INVENTORY_MOVS", "MOVIMIENTOS", "Movimientos", "VER", "CREAR"),
                 new SubmoduleSpec("SUPPLIERS", "PROVEEDORES", "Proveedores", "VER", "CREAR", "EDITAR", "ELIMINAR"),
                 new SubmoduleSpec("PURCHASES", "COMPRAS", "Compras", "VER", "CREAR", "EDITAR", "APROBAR", "RECEPCIONAR", "DEVOLVER", "ANULAR"),
+                new SubmoduleSpec("SUPPLY", "ABASTECIMIENTO", "Abastecimiento", "VER", "CREAR", "EDITAR", "ELIMINAR"),
                 new SubmoduleSpec("BILLING", "FACTURAS", "Facturas", "VER", "CREAR", "ELIMINAR", "EXPORTAR", "APROBAR"),
                 new SubmoduleSpec("REPORTS", "REPORTES", "Reportes", "VER", "EXPORTAR"),
                 new SubmoduleSpec("AUDIT", "AUDITORIA", "Auditoría", "VER"),
+                new SubmoduleSpec("MONITORING", "MONITOREO", "Monitoreo", "VER"),
                 new SubmoduleSpec("CONFIG", "CONFIGURACION", "Configuración", "VER", "EDITAR"),
                 new SubmoduleSpec("USERS", "USUARIOS", "Usuarios", "VER", "CREAR", "EDITAR", "CAMBIAR_ESTADO"),
                 new SubmoduleSpec("ROLES", "ROLES", "Roles y permisos", "VER", "CREAR", "EDITAR", "ELIMINAR", "ASIGNAR")
@@ -263,8 +270,17 @@ public class DataInitializer implements CommandLineRunner {
             }
             if (!createdNow.isEmpty() && "ROLE_STOREKEEPER".equals(role.getName())) {
                 role.getPermissions().addAll(createdNow.stream()
-                        .filter(p -> java.util.Set.of("PROVEEDORES:VER", "COMPRAS:VER", "COMPRAS:RECEPCIONAR").contains(p.getCode()))
+                        .filter(p -> java.util.Set.of("PROVEEDORES:VER", "COMPRAS:VER", "COMPRAS:RECEPCIONAR", "ABASTECIMIENTO:VER").contains(p.getCode()))
                         .toList());
+            }
+            // Compatibilidad: quien ya tenía acceso a Compras conserva el acceso a la
+            // nueva vista de Abastecimiento, sin ampliar sus permisos de escritura.
+            if (createdNow.stream().anyMatch(p -> "ABASTECIMIENTO:VER".equals(p.getCode()))
+                    && role.getPermissions().stream().anyMatch(p -> "COMPRAS:VER".equals(p.getCode()))) {
+                full.stream()
+                        .filter(p -> "ABASTECIMIENTO:VER".equals(p.getCode()))
+                        .findFirst()
+                        .ifPresent(role.getPermissions()::add);
             }
             // El recepcionista gestiona la agenda: garantizamos edición y baja de citas
             // aunque el rol ya existiera antes de incorporar estos permisos a su matriz.

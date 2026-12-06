@@ -100,4 +100,24 @@ class AutorizacionEndpointsTest extends SeguridadBaseTest {
                         .header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk());
     }
+
+    @Test
+    @DisplayName("Monitoreo con rol MECÁNICO devuelve 403")
+    void monitoreo_mecanico_403() throws Exception {
+        String token = loginMecanico();
+
+        mockMvc.perform(get("/api/monitoreo/resumen")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("Monitoreo con rol ADMIN devuelve 200")
+    void monitoreo_admin_200() throws Exception {
+        String token = loginAdmin();
+
+        mockMvc.perform(get("/api/monitoreo/resumen")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk());
+    }
 }

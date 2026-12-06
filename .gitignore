@@ -32,6 +32,12 @@ pnpm-debug.log*
 uploads/
 backend/uploads/
 
+# Backups generados por los scripts de mantenimiento
+backups/
+*.dump
+*.dump.sha256
+uploads-*.zip
+
 # IDEs / editores
 .vscode/
 .idea/

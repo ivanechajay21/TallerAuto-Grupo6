@@ -76,10 +76,25 @@ public class RegistroService {
      */
     @Transactional
     public RegistroResultado registrar(RegistroRequest solicitud) {
+        return registrar(solicitud, null);
+    }
+
+    /**
+     * Crea una cuenta inactiva y envía el enlace de verificación, registrando también
+     * la IP de origen en el límite de autoregistros.
+     *
+     * @param solicitud datos validados del formulario público
+     * @param ip        IP del cliente; puede ser {@code null}
+     * @return correo registrado y si el enlace pudo enviarse
+     * @throws IllegalArgumentException si el rol no está permitido o la contraseña incumple la política
+     * @throws DuplicateResourceException si el usuario o el correo ya existen
+     */
+    @Transactional
+    public RegistroResultado registrar(RegistroRequest solicitud, String ip) {
         String email = solicitud.email().trim().toLowerCase(Locale.ROOT);
         String username = solicitud.username().trim();
 
-        loginAttemptService.recordRegistrationRequest(email);
+        loginAttemptService.recordRegistrationRequest(email, ip);
         PasswordPolicy.validate(solicitud.password(), username, email);
 
         if (!ROLES_PERMITIDOS.contains(solicitud.roleName())) {

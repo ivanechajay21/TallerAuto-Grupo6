@@ -22,13 +22,13 @@ public class CompraController {
     private final CompraService compraService;
 
     @GetMapping
-    @PreAuthorize("hasAuthority('COMPRAS:VER')")
+    @PreAuthorize("hasAnyAuthority('COMPRAS:VER','ABASTECIMIENTO:VER')")
     public ResponseEntity<List<OrdenCompra>> listar() {
         return ResponseEntity.ok(compraService.listar());
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("hasAuthority('COMPRAS:VER')")
+    @PreAuthorize("hasAnyAuthority('COMPRAS:VER','ABASTECIMIENTO:VER')")
     public ResponseEntity<OrdenCompra> obtener(@PathVariable Long id) {
         return ResponseEntity.ok(compraService.obtener(id));
     }
@@ -64,7 +64,7 @@ public class CompraController {
     }
 
     @GetMapping("/{id}/recepciones")
-    @PreAuthorize("hasAuthority('COMPRAS:VER')")
+    @PreAuthorize("hasAnyAuthority('COMPRAS:VER','ABASTECIMIENTO:VER')")
     public ResponseEntity<List<RecepcionCompra>> listarRecepciones(@PathVariable Long id) {
         return ResponseEntity.ok(compraService.listarRecepciones(id));
     }

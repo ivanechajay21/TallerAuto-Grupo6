@@ -17,25 +17,25 @@ public class ReposicionController {
     private final ReposicionService service;
 
     @PostMapping("/solicitudes/{id}/convertir-orden")
-    @PreAuthorize("hasAuthority('COMPRAS:CREAR')")
+    @PreAuthorize("hasAnyAuthority('COMPRAS:CREAR','ABASTECIMIENTO:CREAR')")
     public ResponseEntity<OrdenCompra> convertir(@PathVariable Long id, @RequestParam Long supplierId) {
         return ResponseEntity.ok(service.convertirEnOrden(id, supplierId));
     }
 
     @GetMapping("/solicitudes")
-    @PreAuthorize("hasAuthority('COMPRAS:VER')")
+    @PreAuthorize("hasAnyAuthority('COMPRAS:VER','ABASTECIMIENTO:VER')")
     public ResponseEntity<List<ComprasResponses.SolicitudCompraResponse>> listar() {
         return ResponseEntity.ok(service.listarDto());
     }
 
     @GetMapping("/solicitudes/{id}/historial")
-    @PreAuthorize("hasAuthority('COMPRAS:VER')")
+    @PreAuthorize("hasAnyAuthority('COMPRAS:VER','ABASTECIMIENTO:VER')")
     public ResponseEntity<?> historial(@PathVariable Long id) {
         return ResponseEntity.ok(service.historial(id));
     }
 
     @GetMapping("/sugerencias")
-    @PreAuthorize("hasAuthority('COMPRAS:VER')")
+    @PreAuthorize("hasAnyAuthority('COMPRAS:VER','ABASTECIMIENTO:VER')")
     public ResponseEntity<List<Map<String, Object>>> sugerencias() {
         return ResponseEntity.ok(service.sugerencias());
     }
@@ -48,7 +48,7 @@ public class ReposicionController {
     }
 
     @PostMapping("/solicitudes")
-    @PreAuthorize("hasAuthority('COMPRAS:CREAR')")
+    @PreAuthorize("hasAnyAuthority('COMPRAS:CREAR','ABASTECIMIENTO:CREAR')")
     public ResponseEntity<ComprasResponses.SolicitudCompraResponse> crear(@Valid @RequestBody CrearSolicitudCompraRequest r) {
         return ResponseEntity.ok(service.crearDto(r));
     }
@@ -61,7 +61,7 @@ public class ReposicionController {
      * @return la solicitud actualizada
      */
     @PutMapping("/solicitudes/{id}")
-    @PreAuthorize("hasAuthority('COMPRAS:EDITAR')")
+    @PreAuthorize("hasAnyAuthority('COMPRAS:EDITAR','ABASTECIMIENTO:EDITAR')")
     public ResponseEntity<ComprasResponses.SolicitudCompraResponse> actualizar(@PathVariable Long id,
             @Valid @RequestBody CrearSolicitudCompraRequest r) {
         return ResponseEntity.ok(service.actualizarSolicitudDto(id, r));

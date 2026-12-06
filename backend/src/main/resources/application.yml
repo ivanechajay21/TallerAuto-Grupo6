@@ -48,10 +48,21 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: ${MANAGEMENT_ENDPOINTS:health,info}
   endpoint:
     health:
       show-details: never
+      probes:
+        enabled: true
+      group:
+        liveness:
+          include: livenessState
+        readiness:
+          include: readinessState,db,diskSpace,uploads
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
   health:
     db:
       enabled: true
@@ -100,6 +111,11 @@ app:
 
   seed:
     enabled: ${SEED_DATA:false}
+
+  maintenance:
+    # Limpieza diaria de tokens de recuperación y verificación vencidos.
+    cleanup-enabled: ${MAINTENANCE_CLEANUP_ENABLED:true}
+    cleanup-cron: ${MAINTENANCE_CLEANUP_CRON:0 30 3 * * *}
 
   export:
     apache-poi-enabled: ${USE_APACHE_POI:true}

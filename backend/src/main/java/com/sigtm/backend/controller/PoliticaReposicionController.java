@@ -19,13 +19,13 @@ public class PoliticaReposicionController {
     private final PoliticaReposicionService service;
 
     @GetMapping
-    @PreAuthorize("hasAuthority('COMPRAS:VER')")
+    @PreAuthorize("hasAnyAuthority('COMPRAS:VER','ABASTECIMIENTO:VER')")
     public ResponseEntity<List<ComprasResponses.PoliticaReposicionResponse>> listar() {
         return ResponseEntity.ok(service.listarDto());
     }
 
     @PutMapping("/producto/{productId}")
-    @PreAuthorize("hasAuthority('COMPRAS:EDITAR')")
+    @PreAuthorize("hasAnyAuthority('COMPRAS:EDITAR','ABASTECIMIENTO:EDITAR')")
     public ResponseEntity<ComprasResponses.PoliticaReposicionResponse> guardar(
             @PathVariable Long productId,
             @RequestParam(required = false) Long supplierId,
@@ -34,14 +34,14 @@ public class PoliticaReposicionController {
     }
 
     @PatchMapping("/{id}/estado")
-    @PreAuthorize("hasAuthority('COMPRAS:EDITAR')")
+    @PreAuthorize("hasAnyAuthority('COMPRAS:EDITAR','ABASTECIMIENTO:EDITAR')")
     public ResponseEntity<ComprasResponses.PoliticaReposicionResponse> cambiarEstado(
             @PathVariable Long id, @RequestParam Boolean active) {
         return ResponseEntity.ok(service.cambiarEstadoDto(id, active));
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasAuthority('COMPRAS:EDITAR')")
+    @PreAuthorize("hasAnyAuthority('COMPRAS:EDITAR','ABASTECIMIENTO:ELIMINAR')")
     public ResponseEntity<Void> eliminar(@PathVariable Long id) {
         service.darDeBaja(id);
         return ResponseEntity.noContent().build();

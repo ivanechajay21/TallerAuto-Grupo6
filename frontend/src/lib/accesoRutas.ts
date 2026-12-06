@@ -13,11 +13,12 @@ export const ROUTE_PERMISSIONS: Record<string, string> = {
   '/facturacion': 'FACTURAS:VER',
   '/proveedores': 'PROVEEDORES:VER',
   '/compras': 'COMPRAS:VER',
-  '/abastecimiento': 'COMPRAS:VER',
+  '/abastecimiento': 'ABASTECIMIENTO:VER',
   '/reportes': 'REPORTES:VER',
   '/usuarios': 'USUARIOS:VER',
   '/roles': 'ROLES:VER',
   '/auditoria': 'AUDITORIA:VER',
+  '/monitoreo': 'MONITOREO:VER',
   '/configuracion': 'CONFIGURACION:VER',
 };
 
@@ -35,11 +36,12 @@ export const HOME_ROUTES: { path: string; permission: string }[] = [
   { path: '/facturacion', permission: 'FACTURAS:VER' },
   { path: '/proveedores', permission: 'PROVEEDORES:VER' },
   { path: '/compras', permission: 'COMPRAS:VER' },
-  { path: '/abastecimiento', permission: 'COMPRAS:VER' },
+  { path: '/abastecimiento', permission: 'ABASTECIMIENTO:VER' },
   { path: '/reportes', permission: 'REPORTES:VER' },
   { path: '/usuarios', permission: 'USUARIOS:VER' },
   { path: '/roles', permission: 'ROLES:VER' },
   { path: '/auditoria', permission: 'AUDITORIA:VER' },
+  { path: '/monitoreo', permission: 'MONITOREO:VER' },
   { path: '/configuracion', permission: 'CONFIGURACION:VER' },
 ];
 

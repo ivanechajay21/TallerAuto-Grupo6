@@ -41,7 +41,7 @@ import static org.mockito.Mockito.when;
 /**
  * Pruebas de la siembra de permisos de {@link DataInitializer}.
  *
- * <p>Verifican que el catálogo resultante es de 66 permisos, que incluye las cuatro
+ * <p>Verifican que el catálogo resultante es de 71 permisos, que incluye las cuatro
  * acciones de escritura de roles ({@code ROLES:CREAR/EDITAR/ELIMINAR/ASIGNAR}) y que,
  * durante la siembra, solo {@code ROLE_ADMIN} las recibe: {@code ROLE_MANAGER} conserva
  * {@code ROLES:VER} pero no puede gestionar roles.</p>
@@ -99,7 +99,7 @@ class DataInitializerPermisosTest {
         when(settingsRepository.count()).thenReturn(1L);
         when(catalogItemRepository.count()).thenReturn(1L);
 
-        // Catálogo de permisos vacío: se crean los 66 permisos de la siembra.
+        // Catálogo de permisos vacío: se crean los 71 permisos de la siembra.
         when(permissionRepository.findByCode(anyString())).thenReturn(Optional.empty());
         when(permissionRepository.save(any(Permiso.class))).thenAnswer(inv -> {
             Permiso permiso = inv.getArgument(0);
@@ -115,14 +115,19 @@ class DataInitializerPermisosTest {
     }
 
     @Test
-    @DisplayName("la siembra publica 66 permisos e incluye las cuatro acciones de gestión de ROLES")
+    @DisplayName("la siembra publica 71 permisos e incluye las cuatro acciones de gestión de ROLES")
     void siembra_catalogoConGestionDeRoles() throws Exception {
         initializer.run();
 
-        assertEquals(66, savedPermissions.size());
+        assertEquals(71, savedPermissions.size());
         Set<String> codigos = savedPermissions.stream().map(Permiso::getCode).collect(Collectors.toSet());
         assertTrue(codigos.contains("ROLES:VER"));
         assertTrue(codigos.containsAll(ROLES_ESCRITURA));
+        assertTrue(codigos.contains("ABASTECIMIENTO:VER"));
+        assertTrue(codigos.contains("ABASTECIMIENTO:CREAR"));
+        assertTrue(codigos.contains("ABASTECIMIENTO:EDITAR"));
+        assertTrue(codigos.contains("ABASTECIMIENTO:ELIMINAR"));
+        assertTrue(codigos.contains("MONITOREO:VER"));
     }
 
     @Test
@@ -138,7 +143,8 @@ class DataInitializerPermisosTest {
         ROLES_ESCRITURA.forEach(codigo ->
                 assertFalse(manager.contains(codigo), "MANAGER no debe recibir " + codigo));
 
-        assertEquals(66, admin.size());
-        assertEquals(62, manager.size());
+        assertEquals(71, admin.size());
+        assertEquals(67, manager.size());
+        assertTrue(codigosDe(roles.get("ROLE_STOREKEEPER")).contains("ABASTECIMIENTO:VER"));
     }
 }

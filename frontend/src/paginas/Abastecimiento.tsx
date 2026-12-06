@@ -101,12 +101,15 @@ const paidAmount = (item: Payable) =>
 export default function Supply() {
   const toast = useToast();
   const { hasPermission } = usePermissions();
-  const canEdit = hasPermission('COMPRAS:EDITAR');
-  const canCreate = hasPermission('COMPRAS:CREAR');
+  const canEdit = hasPermission('COMPRAS:EDITAR') || hasPermission('ABASTECIMIENTO:EDITAR');
+  const canCreate = hasPermission('COMPRAS:CREAR') || hasPermission('ABASTECIMIENTO:CREAR');
+  const canDelete = hasPermission('ABASTECIMIENTO:ELIMINAR')
+    || hasPermission('COMPRAS:EDITAR')
+    || hasPermission('COMPRAS:ANULAR');
   const canApprove = hasPermission('COMPRAS:APROBAR');
-  const canCancelPayable = hasPermission('COMPRAS:ANULAR');
-  const canViewProducts = hasPermission('PRODUCTOS:VER');
-  const canViewSuppliers = hasPermission('PROVEEDORES:VER');
+  const canCancelPayable = hasPermission('COMPRAS:ANULAR') || hasPermission('ABASTECIMIENTO:ELIMINAR');
+  const canViewProducts = hasPermission('PRODUCTOS:VER') || hasPermission('ABASTECIMIENTO:VER');
+  const canViewSuppliers = hasPermission('PROVEEDORES:VER') || hasPermission('ABASTECIMIENTO:VER');
 
   const [tab, setTab] = useState<Tab>('dashboard');
   const [dashboard, setDashboard] = useState<SupplyDashboard | null>(null);
@@ -827,12 +830,12 @@ export default function Supply() {
       header: '',
       className: 'text-right',
       render: (item) => {
-        if (!canEdit) return null;
+        if (!canEdit && !canDelete) return null;
         const policy = policyForProduct(item.productId);
         return (
           <AccionesTabla
             acciones={[
-              ...(canViewProducts
+              ...(canViewProducts && canEdit
                 ? [{
                     label: 'Editar',
                     icon: Pencil,
@@ -840,7 +843,7 @@ export default function Supply() {
                     onClick: () => openPolicyEdit(item),
                   }]
                 : []),
-              ...(policy
+              ...(policy && canDelete
                 ? [{
                     label: 'Eliminar',
                     icon: Trash2,
@@ -877,14 +880,19 @@ export default function Supply() {
       className: 'text-right',
       render: (plan) => {
         const editable = canEdit && plan.status === 'BORRADOR';
+        const deletable = canDelete && plan.status === 'BORRADOR';
         const convertible = canApprove && plan.status === 'BORRADOR';
-        if (!editable && !convertible) return null;
+        if (!editable && !deletable && !convertible) return null;
         return (
           <AccionesTabla
             acciones={[
               ...(editable
                 ? [
                     { label: 'Editar', icon: Pencil, onClick: () => openPlanEdit(plan) },
+                  ]
+                : []),
+              ...(deletable
+                ? [
                     {
                       label: 'Eliminar',
                       icon: Trash2,
@@ -956,28 +964,32 @@ export default function Supply() {
       key: 'actions',
       header: '',
       className: 'text-right',
-      render: (item) => canEdit ? (
+      render: (item) => (canEdit || canDelete) ? (
         <AccionesTabla
           acciones={[
-            {
-              label: 'Editar',
-              icon: Pencil,
-              onClick: () => {
-                setForecastForm({
-                  productId: item.product.id,
-                  forecastQuantity: item.forecastQuantity,
-                  safetyStock: item.safetyStock,
-                  notes: item.notes || '',
-                });
-                setForecastOpen(true);
-              },
-            },
-            {
-              label: 'Eliminar',
-              icon: Trash2,
-              tone: 'danger' as const,
-              onClick: () => setForecastToDelete(item),
-            },
+            ...(canEdit
+              ? [{
+                  label: 'Editar',
+                  icon: Pencil,
+                  onClick: () => {
+                    setForecastForm({
+                      productId: item.product.id,
+                      forecastQuantity: item.forecastQuantity,
+                      safetyStock: item.safetyStock,
+                      notes: item.notes || '',
+                    });
+                    setForecastOpen(true);
+                  },
+                }]
+              : []),
+            ...(canDelete
+              ? [{
+                  label: 'Eliminar',
+                  icon: Trash2,
+                  tone: 'danger' as const,
+                  onClick: () => setForecastToDelete(item),
+                }]
+              : []),
           ]}
         />
       ) : null,

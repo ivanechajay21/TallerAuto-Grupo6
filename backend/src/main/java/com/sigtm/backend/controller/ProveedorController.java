@@ -18,13 +18,13 @@ public class ProveedorController {
     private final ProveedorService proveedorService;
 
     @GetMapping
-    @PreAuthorize("hasAuthority('PROVEEDORES:VER')")
+    @PreAuthorize("hasAnyAuthority('PROVEEDORES:VER','ABASTECIMIENTO:VER')")
     public ResponseEntity<List<Proveedor>> listar(@RequestParam(defaultValue = "false") boolean incluirInactivos) {
         return ResponseEntity.ok(proveedorService.listar(incluirInactivos));
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("hasAuthority('PROVEEDORES:VER')")
+    @PreAuthorize("hasAnyAuthority('PROVEEDORES:VER','ABASTECIMIENTO:VER')")
     public ResponseEntity<Proveedor> obtener(@PathVariable Long id) {
         return ResponseEntity.ok(proveedorService.obtener(id));
     }

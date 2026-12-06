@@ -29,7 +29,7 @@ public class PresupuestoCompraController {
     }
 
     @GetMapping("/{periodo}")
-    @PreAuthorize("hasAuthority('COMPRAS:VER')")
+    @PreAuthorize("hasAnyAuthority('COMPRAS:VER','ABASTECIMIENTO:VER')")
     public ResponseEntity<EstadoPresupuestoCompraResponse> estado(@PathVariable String periodo) {
         return ResponseEntity.ok(service.estado(periodo));
     }
@@ -41,7 +41,7 @@ public class PresupuestoCompraController {
      * @return {@code 204 No Content}
      */
     @DeleteMapping("/{periodo}")
-    @PreAuthorize("hasAuthority('COMPRAS:APROBAR')")
+    @PreAuthorize("hasAnyAuthority('COMPRAS:APROBAR','ABASTECIMIENTO:ELIMINAR')")
     public ResponseEntity<Void> desactivar(@PathVariable String periodo) {
         service.desactivar(periodo);
         return ResponseEntity.noContent().build();

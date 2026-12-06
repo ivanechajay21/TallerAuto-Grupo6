@@ -1,0 +1,47 @@
+name: Mantenimiento programado
+
+on:
+  schedule:
+    # Todos los lunes a las 07:00 UTC
+    - cron: '0 7 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  auditoria-dependencias:
+    name: Auditoría de dependencias
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.22.2'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Instalar dependencias
+        working-directory: frontend
+        run: npm ci
+      - name: Generar reporte npm audit
+        working-directory: frontend
+        run: npm audit --omit=dev --json > npm-audit.json || true
+      - name: Publicar reporte
+        uses: actions/upload-artifact@v4
+        with:
+          name: npm-audit
+          path: frontend/npm-audit.json
+          if-no-files-found: warn
+
+  smoke-produccion:
+    name: Smoke test de producción
+    runs-on: ubuntu-latest
+    steps:
+      - name: Frontend Vercel
+        run: curl -fsS -L https://taller-auto-grupo6.vercel.app/ > /dev/null
+      - name: Backend Render health
+        run: curl -fsS https://tallerauto-grupo6.onrender.com/actuator/health | grep -q '"status":"UP"'
+      - name: CSRF a través de Vercel
+        run: |
+          codigo=$(curl -s -o /dev/null -w '%{http_code}' https://taller-auto-grupo6.vercel.app/api/autenticacion/csrf)
+          test "$codigo" = "204"

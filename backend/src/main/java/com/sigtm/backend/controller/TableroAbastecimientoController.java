@@ -14,7 +14,7 @@ public class TableroAbastecimientoController {
     private final TableroAbastecimientoService service;
 
     @GetMapping
-    @PreAuthorize("hasAuthority('COMPRAS:VER')")
+    @PreAuthorize("hasAnyAuthority('COMPRAS:VER','ABASTECIMIENTO:VER')")
     public ResponseEntity<TableroAbastecimientoResponse> obtener() {
         return ResponseEntity.ok(service.obtener());
     }

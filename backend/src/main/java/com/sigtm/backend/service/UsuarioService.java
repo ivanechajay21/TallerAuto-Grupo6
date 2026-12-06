@@ -67,6 +67,25 @@ public class UsuarioService {
     }
 
     /**
+     * Invalida todas las sesiones JWT vigentes del usuario.
+     *
+     * <p>Incrementa la versión del token, que forma parte de las reclamaciones del JWT.
+     * El filtro de autenticación rechaza cualquier token emitido con una versión
+     * anterior, por lo que la sesión actual y las demás sesiones abiertas del usuario
+     * dejan de ser válidas inmediatamente.</p>
+     *
+     * @param userId identificador del usuario
+     * @throws ResourceNotFoundException si el usuario no existe
+     */
+    @Transactional
+    public void revocarSesiones(Long userId) {
+        Usuario usuario = usuarioRepository.findById(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("Usuario no encontrado"));
+        usuario.setTokenVersion(usuario.getTokenVersion() + 1);
+        usuarioRepository.save(usuario);
+    }
+
+    /**
      * Obtiene el perfil de un usuario con los datos visibles para el frontend.
      *
      * <p>El perfil incluye datos de contacto, el nombre de su rol y las fechas de alta y

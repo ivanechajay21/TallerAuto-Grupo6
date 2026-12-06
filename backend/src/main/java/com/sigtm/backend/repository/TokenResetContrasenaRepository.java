@@ -4,6 +4,7 @@ import com.sigtm.backend.model.TokenResetContrasena;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 
+import java.time.LocalDateTime;
 import java.util.Optional;
 
 /**
@@ -21,4 +22,12 @@ public interface TokenResetContrasenaRepository extends JpaRepository<TokenReset
      * @return el token encontrado o vacío si no existe.
      */
     Optional<TokenResetContrasena> findByToken(String token);
+
+    /**
+     * Elimina los tokens cuya fecha de expiración ya pasó.
+     *
+     * @param fecha límite de expiración
+     * @return cantidad de tokens eliminados
+     */
+    long deleteByExpiryDateBefore(LocalDateTime fecha);
 }
