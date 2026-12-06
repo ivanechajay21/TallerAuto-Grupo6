@@ -188,7 +188,7 @@ docker compose -f docker-compose.postgres.yml --env-file .env.postgres down -v
 | `VITE_WHATSAPP_VENTAS` | Número comercial del botón de WhatsApp |
 | `USE_APACHE_POI` | Exportación Excel en backend |
 
-La guía completa de Gmail está en [`CONFIGURACION-CORREO-GMAIL.md`](CONFIGURACION-CORREO-GMAIL.md).
+La guía completa de Gmail se mantiene fuera del repositorio público.
 
 ---
 
@@ -285,7 +285,7 @@ TallerAuto-Grupo6/
 ## Documentación
 
 - [API REST](API.md)
-- [Configuración de Gmail](CONFIGURACION-CORREO-GMAIL.md)
+- La configuración de Gmail y las guías internas se mantienen fuera del repositorio público.
 - Las auditorías y documentación interna se mantienen fuera del repositorio público (`docs/` local).
 
 ---
