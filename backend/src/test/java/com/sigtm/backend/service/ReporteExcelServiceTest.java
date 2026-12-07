@@ -41,9 +41,11 @@ class ReporteExcelServiceTest {
             assertEquals(2, libro.getNumberOfSheets());
             assertEquals("Resumen", libro.getSheetName(0));
             assertEquals("Datos", libro.getSheetName(1));
+            assertEquals(1, libro.getActiveSheetIndex(), "El archivo debe abrir en la hoja Datos");
 
             XSSFSheet resumen = libro.getSheet("Resumen");
             XSSFSheet datos = libro.getSheet("Datos");
+            assertEquals(2, datos.getLastRowNum() - 3, "La hoja Datos debe incluir todas las filas");
 
             assertEquals("'=2+2", datos.getRow(4).getCell(0).getStringCellValue());
             assertEquals(CellType.NUMERIC, datos.getRow(4).getCell(1).getCellType());
@@ -61,6 +63,23 @@ class ReporteExcelServiceTest {
             assertEquals(1, resumen.getDrawingPatriarch().getCharts().size());
 
             assertFalse(contieneTexto(libro, "PEN"), "Ninguna celda debe mostrar PEN");
+        }
+    }
+
+    @Test
+    void abreElResumenCuandoElReporteNoTieneFilas() throws Exception {
+        Map<String, Object> reporte = new LinkedHashMap<>();
+        reporte.put("tipo", "CLIENTES");
+        reporte.put("titulo", "Reporte vacío");
+        reporte.put("columnas", List.of("Código", "Cliente"));
+        reporte.put("tipos", List.of("TEXT", "TEXT"));
+        reporte.put("filas", List.of());
+        reporte.put("totales", List.of());
+
+        byte[] archivo = service.generar(reporte, "admin");
+
+        try (XSSFWorkbook libro = new XSSFWorkbook(new ByteArrayInputStream(archivo))) {
+            assertEquals(0, libro.getActiveSheetIndex());
         }
     }
 

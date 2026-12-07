@@ -233,7 +233,8 @@ export default function Reports() {
           await exportCentroExcelConApachePoi(centro.tipo);
         } catch {
           // Fallback local si el backend no tiene habilitada la exportación POI.
-          exportCentroExcel({ ...centro, filas });
+          // Se exportan todas las filas del reporte, no solo las del filtro visual.
+          exportCentroExcel(centro);
         }
       }
       toast.success('Exportación', `Reporte exportado en ${type.toUpperCase()}.`);
