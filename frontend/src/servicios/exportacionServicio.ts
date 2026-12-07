@@ -56,6 +56,10 @@ export async function exportCentroPdf(tipo: ReporteTipo) {
  */
 export function exportCentroExcel(centro: ReporteCentro) {
   const wb = XLSX.utils.book_new();
+  // Abrir directamente la hoja de detalle cuando existen registros.
+  // La definición de tipos de SheetJS no declara activeTab, pero el runtime sí lo soporta.
+  const activeTab = centro.filas.length > 0 ? 1 : 0;
+  wb.Workbook = { Views: [{ activeTab } as unknown as XLSX.WBView] };
   const titulo = normalizarMoneda(centro.titulo);
   const columnas = centro.columnas.map((c) => normalizarMoneda(c));
   const meta = `Generado el ${todayLabel()} · Moneda: Soles (S/) · ${centro.filas.length} registros`;

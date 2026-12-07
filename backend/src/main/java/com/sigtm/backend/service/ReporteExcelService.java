@@ -115,8 +115,13 @@ public class ReporteExcelService {
             Estilos estilos = new Estilos(libro, acento(tipo));
             crearResumen(libro, estilos, titulo, tipo, emisor, columnas, filas, totales);
             crearDatos(libro, estilos, titulo, emisor, columnas, tipos, filas);
-            libro.setActiveSheet(0);
-            libro.getSheetAt(0).setSelected(true);
+
+            // Abrir el archivo en la hoja de detalle: el Resumen es la portada,
+            // pero el usuario debe ver de inmediato los registros completos.
+            int hojaActiva = filas.isEmpty() ? 0 : 1;
+            libro.setActiveSheet(hojaActiva);
+            libro.getSheetAt(hojaActiva).setSelected(true);
+            libro.getSheetAt(hojaActiva == 0 ? 1 : 0).setSelected(false);
             libro.write(salida);
             return salida.toByteArray();
         } catch (IOException exception) {
@@ -167,6 +172,12 @@ public class ReporteExcelService {
         merge(hoja, 4, 4, 0, 6);
         celda(filaMeta, 0, "Generado el " + fechaHora() + " · Emitido por " + usuario + " · Moneda oficial: " + MONEDA, estilos.meta);
         enlace(hoja, filaMeta, 7, "Ver datos →", "'Datos'!A1", estilos.enlace);
+
+        Row filaAvisoDatos = hoja.createRow(5);
+        filaAvisoDatos.setHeightInPoints(18);
+        merge(hoja, 5, 5, 0, 7);
+        celda(filaAvisoDatos, 0, "El detalle completo de los " + filas.size()
+                + " registros está en la hoja «Datos».", estilos.nota);
 
         // Tarjetas KPI
         Row filaKpiTop = hoja.createRow(6);
