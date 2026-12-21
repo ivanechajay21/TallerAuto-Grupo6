@@ -40,7 +40,26 @@ jobs:
       - name: Frontend Vercel
         run: curl -fsS -L https://taller-auto-grupo6.vercel.app/ > /dev/null
       - name: Backend Render health
-        run: curl -fsS https://tallerauto-grupo6.onrender.com/actuator/health | grep -q '"status":"UP"'
+        run: |
+          deadline=$((SECONDS + 300))
+          attempt=0
+          while (( SECONDS < deadline )); do
+            ((attempt += 1))
+            if response=$(curl -fsS --connect-timeout 5 --max-time 10 https://tallerauto-grupo6.onrender.com/actuator/health); then
+              if grep -q '"status":"UP"' <<<"$response"; then
+                echo "Render backend health is UP."
+                exit 0
+              fi
+              echo "Render health endpoint did not report UP (attempt $attempt)." >&2
+            fi
+            remaining=$((deadline - SECONDS))
+            if (( remaining > 0 )); then
+              echo "Render backend is not ready yet (attempt $attempt); retrying."
+              sleep $((remaining < 10 ? remaining : 10))
+            fi
+          done
+          echo "Render backend did not become healthy within 5 minutes." >&2
+          exit 1
       - name: CSRF a través de Vercel
         run: |
           codigo=$(curl -s -o /dev/null -w '%{http_code}' https://taller-auto-grupo6.vercel.app/api/autenticacion/csrf)
